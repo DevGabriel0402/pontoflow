@@ -2,15 +2,16 @@ import React from "react";
 import styled from "styled-components";
 import TabbarMobile from "../../components/TabbarMobile";
 import { useAuth } from "../../contexts/AuthContexto";
+import { useConfig } from "../../contexts/ConfigContexto";
 import { useClock } from "../../hooks/useClock";
 import { usePonto } from "../../hooks/usePonto";
 import { toast } from "react-hot-toast";
 import { GoPasskeyFill } from "react-icons/go";
-import { FiShield, FiClock, FiMap, FiAlertTriangle, FiMapPin, FiCamera, FiRefreshCw, FiCheckCircle, FiLogOut } from "react-icons/fi";
+import { FiShield, FiClock, FiMap, FiAlertTriangle, FiMapPin, FiCamera, FiRefreshCw, FiCheckCircle, FiLogOut, FiSun, FiCalendar } from "react-icons/fi";
 import { useSync } from "../../hooks/useSync";
 import { useHistoricoPontos } from "../../hooks/useHistoricoPontos";
 import { obterFila } from "../../services/offlineQueue";
-import { startOfToday, isSameDay, isWeekend, format } from "date-fns";
+import { startOfToday, isSameDay, isWeekend, format, differenceInCalendarDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import ModalTrocaSenha from "../../components/colaborador/ModalTrocaSenha";
 import ModalMapaPonto from "../../components/ModalMapaPonto";
@@ -65,6 +66,7 @@ function getDataPonto(p) {
 
 export default function HomeColaborador() {
   const { usuario, perfil, isAdmin, logout, recarregarPerfil, temModulo, empresaConfig } = useAuth();
+  const { config } = useConfig();
   const { hora, data, agora } = useClock();
 
   const corPrimaria = empresaConfig?.config?.visual?.corPrimaria || "#4facfe";
@@ -103,6 +105,46 @@ export default function HomeColaborador() {
   }, [notificacoes, dispensadoAvisoId]);
 
   const notificacaoModalAtiva = avisoModalManual || notificacaoModalAuto;
+
+  // Verifica se o colaborador está em período de FÉRIAS hoje (pelo botão na aba Funcionários ou pelo calendário de ausências)
+  const feriasAtiva = React.useMemo(() => {
+    const listaAusencias = config?.ausencias || empresaConfig?.config?.ausencias || [];
+    const hojeKey = format(new Date(), "yyyy-MM-dd");
+    const encontrada = listaAusencias.find(
+      (aus) =>
+        aus?.tipo === "FERIAS" &&
+        (!aus.userId || aus.userId === usuario?.uid) &&
+        aus.dataInicio &&
+        aus.dataFim &&
+        hojeKey >= aus.dataInicio &&
+        hojeKey <= aus.dataFim
+    );
+
+    if (encontrada) {
+      const inicioObj = new Date(`${encontrada.dataInicio}T12:00:00`);
+      const fimObj = new Date(`${encontrada.dataFim}T12:00:00`);
+      const diasRestantes = Math.max(1, differenceInCalendarDays(fimObj, startOfToday()) + 1);
+
+      return {
+        ...encontrada,
+        inicioFormatado: format(inicioObj, "dd/MM/yyyy", { locale: ptBR }),
+        fimFormatado: format(fimObj, "dd/MM/yyyy", { locale: ptBR }),
+        diasRestantes,
+      };
+    }
+
+    if (perfil?.emFerias === true) {
+      return {
+        tipo: "FERIAS",
+        manual: true,
+        inicioFormatado: null,
+        fimFormatado: null,
+        diasRestantes: null,
+      };
+    }
+
+    return null;
+  }, [config?.ausencias, empresaConfig?.config?.ausencias, usuario?.uid, perfil?.emFerias]);
 
   // Identifica dias anteriores em que o colaborador bateu a entrada mas não registrou saída
   const diasSemSaida = React.useMemo(() => {
@@ -575,6 +617,63 @@ export default function HomeColaborador() {
           </BannerSemSaida>
         )}
 
+        {feriasAtiva ? (
+          <CardFerias>
+            <FeriasBrilho />
+            <FeriasTopoBadge>
+              <FiSun size={14} />
+              <span>Modo Férias Ativo</span>
+            </FeriasTopoBadge>
+
+            <FeriasIconeSol>
+              <FiSun size={36} />
+            </FeriasIconeSol>
+
+            <FeriasTitulo>
+              Boas Férias, {perfil?.nome?.split(" ")[0] || "Colaborador"}! 🌴
+            </FeriasTitulo>
+
+            <FeriasMensagem>
+              Aproveite muito seus dias de descanso para recarregar as energias!
+              Seu registro de ponto está dispensado durante todo este período.
+              Desejamos excelentes férias e nos vemos na volta! ☀️
+            </FeriasMensagem>
+
+            {feriasAtiva.motivo && (
+              <FeriasObservacao>{feriasAtiva.motivo}</FeriasObservacao>
+            )}
+
+            <FeriasInfoGrid>
+              {feriasAtiva.inicioFormatado && feriasAtiva.fimFormatado ? (
+                <>
+                  <FeriasInfoItem>
+                    <span className="label">
+                      <FiCalendar size={12} /> Período de Férias
+                    </span>
+                    <strong>
+                      {feriasAtiva.inicioFormatado} até {feriasAtiva.fimFormatado}
+                    </strong>
+                  </FeriasInfoItem>
+
+                  <FeriasInfoItem>
+                    <span className="label">✨ Descanso</span>
+                    <strong>
+                      {feriasAtiva.diasRestantes === 1
+                        ? "Último dia de férias!"
+                        : `${feriasAtiva.diasRestantes} dias restantes`}
+                    </strong>
+                  </FeriasInfoItem>
+                </>
+              ) : (
+                <FeriasInfoItem>
+                  <span className="label">✨ Status do Ponto</span>
+                  <strong>Férias em andamento — Ponto dispensado</strong>
+                </FeriasInfoItem>
+              )}
+            </FeriasInfoGrid>
+          </CardFerias>
+        ) : (
+          <>
         <Status>
           <PontoStatus $ok={validacao.ok === true} $bad={validacao.ok === false} />
           <span>{carregandoGeo ? "Obtendo GPS..." : statusTexto}</span>
@@ -794,6 +893,8 @@ export default function HomeColaborador() {
           </ListaHistorico>
         </SecaoHistorico>
         {/* Histórico Recente (Fim) */}
+          </>
+        )}
       </Conteudo>
 
       <TabbarMobile mostrarAdmin={isAdmin} />
@@ -1774,6 +1875,153 @@ const BotaoReativar = styled.button`
 
   &:hover {
     filter: brightness(1.1);
+  }
+`;
+
+/* ── Card Especial de Boas Férias ── */
+
+const CardFerias = styled.div`
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 22px;
+  padding: 28px 22px 24px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #0284c7 0%, #0ea5e9 42%, #f59e0b 125%);
+  color: #ffffff;
+  text-align: center;
+  overflow: hidden;
+  box-shadow: 0 18px 40px rgba(14, 165, 233, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+`;
+
+const FeriasBrilho = styled.div`
+  position: absolute;
+  top: -60px;
+  right: -60px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.55) 0%, rgba(254, 240, 138, 0) 70%);
+  pointer-events: none;
+`;
+
+const FeriasTopoBadge = styled.div`
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #fff;
+`;
+
+const FeriasIconeSol = styled.div`
+  position: relative;
+  z-index: 1;
+  width: 72px;
+  height: 72px;
+  margin-top: 4px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fef08a;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+
+  svg {
+    animation: girarSol 18s linear infinite;
+  }
+
+  @keyframes girarSol {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+`;
+
+const FeriasTitulo = styled.h2`
+  position: relative;
+  z-index: 1;
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.4px;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+`;
+
+const FeriasMensagem = styled.p`
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.94);
+  max-width: 340px;
+`;
+
+const FeriasObservacao = styled.div`
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.14);
+  color: #fff;
+`;
+
+const FeriasInfoGrid = styled.div`
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+`;
+
+const FeriasInfoItem = styled.div`
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: rgba(255, 255, 255, 0.88);
+  }
+
+  strong {
+    font-size: 14px;
+    font-weight: 800;
+    color: #ffffff;
   }
 `;
 

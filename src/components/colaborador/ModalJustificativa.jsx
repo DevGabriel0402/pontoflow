@@ -17,6 +17,7 @@ const TIPOS = [
 
 export const MOTIVOS_JUSTIFICATIVA = [
     { value: "ESQUECI_PONTO", label: "Esqueci de bater o ponto" },
+    { value: "FOLGA_COMPENSATORIA", label: "Folga compensatória" },
     { value: "FERIADO", label: "Feriado" },
     { value: "RECESSO", label: "Recesso" },
     { value: "PROBLEMAS_TECNICOS", label: "Problemas lógicos e técnicos" },
@@ -150,21 +151,34 @@ export default function ModalJustificativa({ aberto, onFechar, editandoObj = nul
                     </ChipsRow>
 
                     <Label style={{ marginTop: 20 }}>
-                        {tipo === "ABONO_FALTA" ? "Data da falta (o horário será ignorado)" : "Data e horário do ponto"}
+                        {tipo === "ABONO_FALTA"
+                            ? (motivo === "FOLGA_COMPENSATORIA" ? "Data da folga compensatória" : "Data da falta (o horário será ignorado)")
+                            : "Data e horário do ponto"}
                     </Label>
                     <Input
                         type="datetime-local"
                         value={dataHora}
                         onChange={e => setDataHora(e.target.value)}
-                        max={format(new Date(), "yyyy-MM-dd'T'HH:mm")}
+                        max={motivo === "FOLGA_COMPENSATORIA" ? undefined : format(new Date(), "yyyy-MM-dd'T'HH:mm")}
                     />
 
                     <Label style={{ marginTop: 20 }}>Motivo / Justificativa</Label>
                     <SeletorAcordeao
                         opcoes={MOTIVOS_JUSTIFICATIVA}
                         value={motivo}
-                        onChange={setMotivo}
+                        onChange={(novoMotivo) => {
+                            setMotivo(novoMotivo);
+                            if (novoMotivo === "FOLGA_COMPENSATORIA") {
+                                setTipo("ABONO_FALTA");
+                            }
+                        }}
                     />
+
+                    {motivo === "FOLGA_COMPENSATORIA" && (
+                        <AvisoDebito>
+                            Ao ser aprovada, esta <strong>Folga compensatória</strong> justificará o dia no espelho de ponto e <strong>debitará as horas de trabalho do dia</strong> do seu Banco de Horas.
+                        </AvisoDebito>
+                    )}
 
                     <Label style={{ marginTop: 20 }}>Observações Adicionais (Opcional)</Label>
                     <Textarea
@@ -378,6 +392,21 @@ const Select = styled.select`
     option {
         background: #111;
         color: #fff;
+    }
+`;
+
+const AvisoDebito = styled.div`
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(230, 126, 34, 0.12);
+    border: 1px solid rgba(230, 126, 34, 0.35);
+    color: ${({ theme }) => theme.cores.texto};
+    font-size: 12.5px;
+    line-height: 1.5;
+
+    strong {
+        color: #e67e22;
     }
 `;
 

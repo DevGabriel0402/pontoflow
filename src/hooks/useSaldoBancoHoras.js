@@ -66,12 +66,15 @@ export function useSaldoBancoHoras(userId, perfil) {
         
         lancamentosValidos
             .filter(l => (
-                (l.origem === "JUSTIFICATIVA_APROVADA" && l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+                (l.origem === "JUSTIFICATIVA_APROVADA" && (
+                    (l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+                    l.motivo === "FOLGA_COMPENSATORIA"
+                )) ||
                 (l.origem === "ABONO_MANUAL")
             ))
             .forEach(l => {
                 let dataKey = null;
-                if (l.origem === "ABONO_MANUAL" && l.dataReferencia) {
+                if ((l.origem === "ABONO_MANUAL" || l.motivo === "FOLGA_COMPENSATORIA") && l.dataReferencia) {
                     dataKey = l.dataReferencia;
                 } else {
                     const match = l.descricao?.match(/(\d{2})\/(\d{2})\/(\d{4})/);
@@ -80,7 +83,7 @@ export function useSaldoBancoHoras(userId, perfil) {
                     }
                 }
                 if (dataKey) {
-                    abonosFunc[dataKey] = "Abonado";
+                    abonosFunc[dataKey] = l.motivo === "FOLGA_COMPENSATORIA" ? "Folga compensatória" : "Abonado";
                 }
             });
 

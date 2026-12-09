@@ -9,6 +9,13 @@ import { ptBR } from "date-fns/locale";
 import { FiCheck, FiX, FiUser, FiClock, FiMessageSquare, FiPaperclip, FiEdit, FiCalendar, FiExternalLink, FiDownload } from "react-icons/fi";
 import SeletorAcordeao from "../SeletorAcordeao";
 import ModalConfirmacao from "../ModalConfirmacao";
+import { MOTIVOS_JUSTIFICATIVA } from "../colaborador/ModalJustificativa";
+import { horaParaMin, formatarDuracao } from "../../utils/pontoUtils";
+
+const getMotivoLabel = (motivoValue) => {
+    const m = MOTIVOS_JUSTIFICATIVA.find(opt => opt.value === motivoValue);
+    return m ? m.label : motivoValue;
+};
 
 const STATUS_LABEL = {
     pendente: { label: "Pendente", cor: "#f39c12" },
@@ -229,20 +236,70 @@ export default function PainelJustificativas({ funcionarios = [] }) {
                 toast.success(overrideMsg, { duration: 4000 });
             }
 
-            if (item.tipo === "ABONO_FALTA") {
-                await addDoc(collection(db, "banco_horas"), {
-                    userId: item.userId,
-                    companyId: item.companyId,
-                    tipo: "CREDITO",
-                    minutos: 0,
-                    descricao: `Abono de Falta ref. ${format(new Date(item.dataHoraSolicitada), "dd/MM/yyyy")}`,
-                    origem: "JUSTIFICATIVA_APROVADA",
-                    justificativaId: item.id,
-                    dataReferencia: dateSolicitada,
-                    motivo: item.motivo || null,
-                    criadoEm: serverTimestamp(),
-                    criadoPor: usuario.uid,
-                });
+            const ehFolgaCompensatoria = item.motivo === "FOLGA_COMPENSATORIA";
+
+            if (item.tipo === "ABONO_FALTA" || ehFolgaCompensatoria) {
+                const companyIdFinal = item.companyId || userDados?.companyId || perfil?.companyId || usuario?.companyId;
+
+                if (ehFolgaCompensatoria) {
+                    // Calcula as horas de trabalho da jornada do dia para debitar do banco de horas
+                    let minutosDebito = 0;
+                    if (userDados) {
+                        let jornadaDia = null;
+                        if (userDados.jornadas) {
+                            jornadaDia = userDados.jornadas[diaNome];
+                        } else if (userDados.jornada) {
+                            const isFDS = diaNome === "domingo" || diaNome === "sabado";
+                            jornadaDia = isFDS ? null : userDados.jornada;
+                        }
+                        if (jornadaDia && jornadaDia.ativo !== false && jornadaDia.entrada && jornadaDia.saida) {
+                            const iniMin = horaParaMin(jornadaDia.entrada);
+                            const fimMin = horaParaMin(jornadaDia.saida);
+                            if (iniMin !== null && fimMin !== null) {
+                                minutosDebito = Math.max(0, fimMin - iniMin);
+                            }
+                        }
+                    }
+
+                    // Fallback pela carga horária semanal caso a jornada específica do dia não esteja preenchida
+                    if (minutosDebito <= 0) {
+                        const carga = Number(userDados?.cargaHorariaSemanal || 44);
+                        if (carga >= 44) minutosDebito = 540;
+                        else if (carga >= 40) minutosDebito = 480;
+                        else if (carga >= 30) minutosDebito = 340;
+                        else minutosDebito = 480;
+                    }
+
+                    await addDoc(collection(db, "banco_horas"), {
+                        userId: item.userId,
+                        companyId: companyIdFinal,
+                        tipo: "DEBITO",
+                        minutos: minutosDebito,
+                        descricao: `Folga compensatória (Débito de horas) ref. ${format(new Date(item.dataHoraSolicitada), "dd/MM/yyyy")}`,
+                        origem: "JUSTIFICATIVA_APROVADA",
+                        justificativaId: item.id,
+                        dataReferencia: dateSolicitada,
+                        motivo: "FOLGA_COMPENSATORIA",
+                        criadoEm: serverTimestamp(),
+                        criadoPor: usuario.uid,
+                    });
+
+                    toast.success(`Folga compensatória aprovada! Debitado ${formatarDuracao(minutosDebito)} do banco de horas.`, { duration: 5000 });
+                } else {
+                    await addDoc(collection(db, "banco_horas"), {
+                        userId: item.userId,
+                        companyId: companyIdFinal,
+                        tipo: "CREDITO",
+                        minutos: 0,
+                        descricao: `Abono de Falta ref. ${format(new Date(item.dataHoraSolicitada), "dd/MM/yyyy")}`,
+                        origem: "JUSTIFICATIVA_APROVADA",
+                        justificativaId: item.id,
+                        dataReferencia: dateSolicitada,
+                        motivo: item.motivo || null,
+                        criadoEm: serverTimestamp(),
+                        criadoPor: usuario.uid,
+                    });
+                }
             } else {
                 // Antes de criar o ponto novo, remove qualquer ponto existente do mesmo tipo no mesmo dia
                 // para evitar duplicidade e confusão no cálculo/exibição
@@ -404,6 +461,8 @@ export default function PainelJustificativas({ funcionarios = [] }) {
                                 { value: "todos", label: "Todos" },
                                 ...funcionarios
                                     .filter(f => f.role !== "admin")
+                                    .slice()
+                                    .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" }))
                                     .map(f => ({ value: f.id, label: f.nome }))
                             ]}
                             value={idFuncSelecionado}
@@ -450,6 +509,15 @@ export default function PainelJustificativas({ funcionarios = [] }) {
                                         <span>Data/Hora</span>
                                         <strong>{formatarDataHora(item.dataHoraSolicitada)}</strong>
                                     </DetalheItem>
+                                    {item.motivo && (
+                                        <DetalheItem>
+                                            <span>Motivo</span>
+                                            <strong style={item.motivo === "FOLGA_COMPENSATORIA" ? { color: "#e67e22" } : undefined}>
+                                                {getMotivoLabel(item.motivo)}
+                                                {item.motivo === "FOLGA_COMPENSATORIA" ? " (Debita horas)" : ""}
+                                            </strong>
+                                        </DetalheItem>
+                                    )}
                                 </Detalhe>
 
                                 {(item.status === "aprovada" || item.status === "rejeitada") && item.avaliadoPorNome && (

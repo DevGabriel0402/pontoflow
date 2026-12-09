@@ -77,6 +77,8 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
 
   // Linha expandida
   const [expandido, setExpandido] = useState(null);
+  // Acordeon de ajustes manuais por colaborador (recolhido por padrão)
+  const [ajustesExpandidos, setAjustesExpandidos] = useState({});
 
   // Modal ajuste manual
   const [modalAberto, setModalAberto] = useState(false);
@@ -161,9 +163,13 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
     });
   }, [lancamentos, fimDoPeriodo, hoje, anoSelecionado, mesSelecionado]);
 
-  // Colaboradores (sem admins)
+  // Colaboradores (sem admins) ordenados A-Z
   const colaboradores = useMemo(
-    () => (funcionarios || []).filter((f) => f.role !== "admin"),
+    () =>
+      (funcionarios || [])
+        .filter((f) => f.role !== "admin")
+        .slice()
+        .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" })),
     [funcionarios]
   );
 
@@ -192,12 +198,15 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
         const abonosFunc = {};
         lancamentosValidos
           .filter(l => (
-            (l.origem === "JUSTIFICATIVA_APROVADA" && l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+            (l.origem === "JUSTIFICATIVA_APROVADA" && (
+              (l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+              l.motivo === "FOLGA_COMPENSATORIA"
+            )) ||
             (l.origem === "ABONO_MANUAL")
           ))
           .forEach(l => {
             let dataKey = null;
-            if (l.origem === "ABONO_MANUAL" && l.dataReferencia) {
+            if ((l.origem === "ABONO_MANUAL" || l.motivo === "FOLGA_COMPENSATORIA") && l.dataReferencia) {
               dataKey = l.dataReferencia;
             } else {
               const match = l.descricao?.match(/(\d{2})\/(\d{2})\/(\d{4})/);
@@ -854,52 +863,73 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
                             </TabelaDetalhe>
                           )}
 
-                          {/* Ajustes manuais no período */}
+                          {/* Ajustes manuais no período (Acordeon) */}
                           {Array.isArray(lancamentosValidos) && lancamentosValidos.length > 0 && (
                             <AjustesManualSection>
-                              <DetalheHeader style={{ marginTop: 16 }}>
-                                <FiPlus size={14} />
-                                Ajustes Manuais no Período
-                              </DetalheHeader>
-                              <TabelaDetalhe>
-                                <thead>
-                                  <tr>
-                                    <th>Tipo</th>
-                                    <th>Valor</th>
-                                    <th>Descrição</th>
-                                    <th style={{ width: 40, textAlign: "center" }}></th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {lancamentosValidos
-                                    .map((l) => (
-                                      <tr key={l.id}>
-                                        <td>
-                                          <DifBadge $positivo={l.tipo === "CREDITO"} $neutro={l.minutos === 0}>
-                                            {l.minutos === 0 ? <FiClock size={12} /> : l.tipo === "CREDITO" ? <FiTrendingUp size={12} /> : <FiTrendingDown size={12} />}
-                                            {l.origem === "JUSTIFICATIVA_APROVADA" ? "Justificativa" : (l.tipo === "CREDITO" ? "Crédito" : "Débito")}
-                                          </DifBadge>
-                                        </td>
-                                        <td>
-                                          <SaldoBadge $positivo={l.tipo === "CREDITO"} $neutro={l.minutos === 0}>
-                                            {l.minutos === 0 ? "" : (l.tipo === "CREDITO" ? "+" : "-")}{formatarDuracao(l.minutos)}
-                                          </SaldoBadge>
-                                        </td>
-                                        <td style={{ fontSize: 12, color: "#aaa" }}>{l.descricao}</td>
-                                        <td style={{ textAlign: "center" }}>
-                                          <BtnAjusteLinha
-                                            style={{ color: "#e74c3c", borderColor: "transparent", padding: 4 }}
-                                            onClick={(e) => { e.stopPropagation(); setConfirmarExclusao({ aberto: true, id: l.id }); }}
-                                            title="Excluir ajuste"
-                                          >
-                                            <FiTrash2 size={14} />
-                                          </BtnAjusteLinha>
-                                        </td>
+                              <AcordeonAjustesHeader
+                                type="button"
+                                $aberto={!!ajustesExpandidos[func.id]}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setAjustesExpandidos((prev) => ({
+                                    ...prev,
+                                    [func.id]: !prev[func.id]
+                                  }));
+                                }}
+                              >
+                                <AcordeonAjustesTitulo>
+                                  <FiPlus size={14} />
+                                  <span>Ajustes Manuais no Período</span>
+                                  <BadgeQtdAjustes>{lancamentosValidos.length}</BadgeQtdAjustes>
+                                </AcordeonAjustesTitulo>
+                                <AcordeonAjustesChevron $aberto={!!ajustesExpandidos[func.id]}>
+                                  <span>{ajustesExpandidos[func.id] ? "Recolher" : "Expandir"}</span>
+                                  <FiChevronDown size={16} />
+                                </AcordeonAjustesChevron>
+                              </AcordeonAjustesHeader>
+                              {ajustesExpandidos[func.id] && (
+                                <AcordeonAjustesConteudo>
+                                  <TabelaDetalhe>
+                                    <thead>
+                                      <tr>
+                                        <th>Tipo</th>
+                                        <th>Valor</th>
+                                        <th>Descrição</th>
+                                        <th style={{ width: 40, textAlign: "center" }}></th>
                                       </tr>
-                                    ))
-                                  }
-                                </tbody>
-                              </TabelaDetalhe>
+                                    </thead>
+                                    <tbody>
+                                      {lancamentosValidos
+                                        .map((l) => (
+                                          <tr key={l.id}>
+                                            <td>
+                                              <DifBadge $positivo={l.tipo === "CREDITO"} $neutro={l.minutos === 0}>
+                                                {l.minutos === 0 ? <FiClock size={12} /> : l.tipo === "CREDITO" ? <FiTrendingUp size={12} /> : <FiTrendingDown size={12} />}
+                                                {l.origem === "JUSTIFICATIVA_APROVADA" ? "Justificativa" : (l.tipo === "CREDITO" ? "Crédito" : "Débito")}
+                                              </DifBadge>
+                                            </td>
+                                            <td>
+                                              <SaldoBadge $positivo={l.tipo === "CREDITO"} $neutro={l.minutos === 0}>
+                                                {l.minutos === 0 ? "" : (l.tipo === "CREDITO" ? "+" : "-")}{formatarDuracao(l.minutos)}
+                                              </SaldoBadge>
+                                            </td>
+                                            <td style={{ fontSize: 12, color: "inherit", opacity: 0.78 }}>{l.descricao}</td>
+                                            <td style={{ textAlign: "center" }}>
+                                              <BtnAjusteLinha
+                                                style={{ color: "#e74c3c", borderColor: "transparent", padding: 4 }}
+                                                onClick={(e) => { e.stopPropagation(); setConfirmarExclusao({ aberto: true, id: l.id }); }}
+                                                title="Excluir ajuste"
+                                              >
+                                                <FiTrash2 size={14} />
+                                              </BtnAjusteLinha>
+                                            </td>
+                                          </tr>
+                                        ))
+                                      }
+                                    </tbody>
+                                  </TabelaDetalhe>
+                                </AcordeonAjustesConteudo>
+                              )}
                             </AjustesManualSection>
                           )}
                         </DetalheContainer>
@@ -1430,7 +1460,73 @@ const IconJustificado = () => (
 );
 
 const AjustesManualSection = styled.div`
-  margin-top: 8px;
+  margin-top: 16px;
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+  border-radius: 12px;
+  overflow: hidden;
+  background: ${({ theme }) => theme.cores.superficie2};
+`;
+
+const AcordeonAjustesHeader = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: ${({ $aberto, theme }) => ($aberto ? `1px solid ${theme.cores.borda}` : "none")};
+  color: ${({ theme }) => theme.cores.texto};
+  cursor: pointer;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: ${({ theme }) => theme.cores.destaqueHover};
+  }
+`;
+
+const AcordeonAjustesTitulo = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: ${({ theme }) => theme.cores.texto2};
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+`;
+
+const BadgeQtdAjustes = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: ${({ theme }) => theme.cores.azul}20;
+  color: ${({ theme }) => theme.cores.azul};
+`;
+
+const AcordeonAjustesChevron = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: ${({ theme }) => theme.cores.texto2};
+
+  svg {
+    transition: transform 0.2s ease;
+    transform: rotate(${({ $aberto }) => ($aberto ? "180deg" : "0deg")});
+  }
+`;
+
+const AcordeonAjustesConteudo = styled.div`
+  padding: 8px;
 `;
 
 /* ── Modal ── */

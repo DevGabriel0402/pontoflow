@@ -9,9 +9,9 @@ import { useNavigate } from "react-router-dom";
 import ModalMapaPonto from "../../components/ModalMapaPonto";
 import {
   FiFileText, FiFile, FiSearch, FiGrid, FiClock, FiSettings, FiDownload, FiMapPin, FiAlertTriangle, FiAlertCircle, FiCheckSquare, FiMoreVertical, FiUserPlus, FiUsers, FiUserCheck, FiUserX, FiArrowLeft, FiMap, FiCalendar, FiCheckCircle, FiTrash2, FiMessageSquare, FiEdit2, FiDatabase, FiLock, FiLogOut, FiKey,
-  FiShield, FiBell, FiPlus, FiUpload, FiShare2, FiChevronDown
+  FiShield, FiBell, FiPlus, FiUpload, FiShare2, FiChevronDown, FiSun
 } from "react-icons/fi";
-import { format, differenceInMinutes } from "date-fns";
+import { format, differenceInMinutes, startOfMonth, endOfMonth } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import SeletorAcordeao from "../../components/SeletorAcordeao";
 import ModalEditarFuncionario from "../../components/admin/ModalEditarFuncionario";
@@ -29,6 +29,7 @@ import { useAuth } from "../../contexts/AuthContexto";
 import BannerNovaAtualizacao from "../../components/admin/BannerNovaAtualizacao";
 import PainelJustificativas from "../../components/admin/PainelJustificativas";
 import PainelBancoHoras from "../../components/admin/PainelBancoHoras";
+import PainelFaltasNaoJustificadas from "../../components/admin/PainelFaltasNaoJustificadas";
 import PainelCadastro from "../../components/admin/PainelCadastro";
 import ModalTrocaSenha from "../../components/colaborador/ModalTrocaSenha";
 import ModalCompartilharSistema from "../../components/admin/ModalCompartilharSistema";
@@ -98,12 +99,38 @@ export default function DashboardAdmin() {
 
   const [buscaNome, setBuscaNome] = React.useState("");
   const [tipo, setTipo] = React.useState("TODOS");
-  const [dataInicio, setDataInicio] = React.useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 29);
-    return format(d, "yyyy-MM-dd");
-  });
-  const [dataFim, setDataFim] = React.useState(format(new Date(), "yyyy-MM-dd"));
+  const [mesVisaoGeral, setMesVisaoGeral] = React.useState(() => format(new Date(), "yyyy-MM"));
+  const [dataInicio, setDataInicio] = React.useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
+  const [dataFim, setDataFim] = React.useState(() => format(endOfMonth(new Date()), "yyyy-MM-dd"));
+
+  const opcoesMesesVisaoGeral = React.useMemo(() => {
+    const mesesNomes = [
+      "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+      "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+    ];
+    const hoje = new Date();
+    const lista = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      lista.push({
+        value: format(d, "yyyy-MM"),
+        label: `${mesesNomes[d.getMonth()]} / ${d.getFullYear()}`
+      });
+    }
+    if (mesVisaoGeral === "PERSONALIZADO") {
+      lista.unshift({ value: "PERSONALIZADO", label: "Período Personalizado" });
+    }
+    return lista;
+  }, [mesVisaoGeral]);
+
+  const handleSelecionarMesVisaoGeral = (mesVal) => {
+    setMesVisaoGeral(mesVal);
+    if (mesVal === "PERSONALIZADO") return;
+    const [anoStr, mesStr] = mesVal.split("-");
+    const dataBase = new Date(Number(anoStr), Number(mesStr) - 1, 1);
+    setDataInicio(format(startOfMonth(dataBase), "yyyy-MM-dd"));
+    setDataFim(format(endOfMonth(dataBase), "yyyy-MM-dd"));
+  };
   const [mostrarToast, setMostrarToast] = React.useState(false);
   const [abaAtiva, setAbaAtiva] = React.useState("DASHBOARD"); // DASHBOARD, HISTORICO, FUNCIONARIOS, CONFIG
   const [modalSenhaAberto, setModalSenhaAberto] = React.useState(false);
@@ -427,9 +454,10 @@ export default function DashboardAdmin() {
   const opcoesFuncionarios = React.useMemo(() => {
     const lista = (funcionarios || [])
       .filter(f => f.role !== 'admin')
-      .map(f => ({ value: f.id, label: f.nome }));
+      .map(f => ({ value: f.id, label: f.nome || f.email || "" }))
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }));
 
-    return [{ value: "", label: "Todos os Funcionários" }, ...lista];
+    return [{ value: "", label: "Todos os Funcionários (A–Z)" }, ...lista];
   }, [funcionarios]);
 
   const resumoJornada = React.useMemo(() => {
@@ -462,16 +490,19 @@ export default function DashboardAdmin() {
         return true;
       });
 
-      // Extrair abonos (justificativas aprovadas ou abonos manuais) para este funcionário
+      // Extrair abonos (justificativas aprovadas, folga compensatória ou abonos manuais) para este funcionário
       const abonosFunc = {};
       lancamentosValidos
         .filter(l => (
-          (l.origem === "JUSTIFICATIVA_APROVADA" && l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+          (l.origem === "JUSTIFICATIVA_APROVADA" && (
+            (l.minutos === 0 && l.descricao?.includes("Abono de Falta")) ||
+            l.motivo === "FOLGA_COMPENSATORIA"
+          )) ||
           (l.origem === "ABONO_MANUAL")
         ))
         .forEach(l => {
           let dataKey = null;
-          if (l.origem === "ABONO_MANUAL" && l.dataReferencia) {
+          if ((l.origem === "ABONO_MANUAL" || l.motivo === "FOLGA_COMPENSATORIA") && l.dataReferencia) {
             dataKey = l.dataReferencia;
           } else {
             const match = l.descricao?.match(/(\d{2})\/(\d{2})\/(\d{4})/);
@@ -543,9 +574,13 @@ export default function DashboardAdmin() {
       });
     });
 
-    // 3. Ordenar por data decrescente (mais recente primeiro)
-    return todosResumos.sort((a, b) => b.data - a.data);
-  }, [itens, funcionarios, buscaNome, dataInicio, dataFim, config]);
+    // 3. Ordenar colaboradores por ordem alfabética (A-Z) e por data decrescente
+    return todosResumos.sort((a, b) => {
+      const cmpNome = (a.userName || "").localeCompare(b.userName || "", "pt-BR", { sensitivity: "base" });
+      if (cmpNome !== 0) return cmpNome;
+      return b.data - a.data;
+    });
+  }, [itens, funcionarios, buscaNome, dataInicio, dataFim, config, bancoHoras]);
 
   const totalHorasPeriodo = React.useMemo(() => {
     const totalMin = resumoJornada.reduce((acc, curr) => acc + curr.totalMinutos, 0);
@@ -668,6 +703,10 @@ export default function DashboardAdmin() {
             </NavItem>
           )}
 
+          <NavItem $ativo={abaAtiva === "FALTAS"} onClick={() => setAbaAtiva("FALTAS")}>
+            <FiAlertCircle /> <span>Faltas não justificadas</span>
+          </NavItem>
+
           {temModulo('justificativas') && (
             <NavItem $ativo={abaAtiva === "JUSTIFICATIVAS"} onClick={() => setAbaAtiva("JUSTIFICATIVAS")}>
               <FiMessageSquare /> <span>Justificativas</span>
@@ -781,10 +820,19 @@ export default function DashboardAdmin() {
                       />
                     </SeletorAcordeaoWrapper>
 
+                    <SeletorAcordeaoWrapper style={{ maxWidth: 210 }}>
+                      <SeletorAcordeao
+                        opcoes={opcoesMesesVisaoGeral}
+                        value={mesVisaoGeral}
+                        onChange={handleSelecionarMesVisaoGeral}
+                      />
+                    </SeletorAcordeaoWrapper>
+
                     <DateRangePicker
                       startDate={dataInicio}
                       endDate={dataFim}
                       onChange={(ini, fim) => {
+                        setMesVisaoGeral("PERSONALIZADO");
                         setDataInicio(ini);
                         setDataFim(fim);
                       }}
@@ -814,7 +862,13 @@ export default function DashboardAdmin() {
                     <ResumoHeader>
                       <div className="resumo-info">
                         <h3>Resumo de Jornada</h3>
-                        <p>Detalhamento Diário — Últimos 30 Dias (Atualizado)</p>
+                        <p>
+                          Detalhamento Diário —{" "}
+                          {mesVisaoGeral !== "PERSONALIZADO"
+                            ? opcoesMesesVisaoGeral.find((m) => m.value === mesVisaoGeral)?.label || "Mês Vigente"
+                            : `${dataInicio ? format(new Date(`${dataInicio}T12:00:00`), "dd/MM/yyyy") : "…"} até ${dataFim ? format(new Date(`${dataFim}T12:00:00`), "dd/MM/yyyy") : "…"}`}{" "}
+                          • Ordem Alfabética (A–Z)
+                        </p>
                       </div>
                     </ResumoHeader>
                     <TabelaStyled>
@@ -955,6 +1009,8 @@ export default function DashboardAdmin() {
                           f.nome?.toLowerCase().includes(buscaFunc.toLowerCase()) ||
                           f.email?.toLowerCase().includes(buscaFunc.toLowerCase())
                         )
+                        .slice()
+                        .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" }))
                         .map((f) => (
                           <tr key={f.id}>
                             <td>
@@ -987,6 +1043,18 @@ export default function DashboardAdmin() {
                                     fontWeight: '700'
                                   }}>GPS Livre</span>
                                 )}
+                                {f.emFerias === true && (
+                                  <span title="Colaborador está com modo Férias ativo" style={{
+                                    background: 'rgba(14, 165, 233, 0.16)',
+                                    color: '#0ea5e9',
+                                    border: '1px solid rgba(14, 165, 233, 0.35)',
+                                    fontSize: '10px',
+                                    padding: '2px 7px',
+                                    borderRadius: '4px',
+                                    fontWeight: '800',
+                                    whiteSpace: 'nowrap'
+                                  }}>🌴 De Férias</span>
+                                )}
                               </div>
                             </td>
                             <td style={{ fontSize: 13, fontWeight: 700, color: 'var(--cor-primaria)' }}>{maskMatricula(f.matricula) || "—"}</td>
@@ -1007,6 +1075,51 @@ export default function DashboardAdmin() {
                             </td>
                             <td>
                               <div style={{ display: 'flex', gap: '8px' }}>
+                                <BotaoAcao
+                                  onClick={async () => {
+                                    const novoStatus = !f.emFerias;
+                                    try {
+                                      await updateDoc(doc(db, "users", f.id), {
+                                        emFerias: novoStatus,
+                                        feriasAtivadoEm: novoStatus ? new Date().toISOString() : null
+                                      });
+                                      toast.success(
+                                        novoStatus
+                                          ? `Modo Férias ativado para ${f.nome}!`
+                                          : `Modo Férias desativado para ${f.nome}!`
+                                      );
+                                    } catch (e) {
+                                      console.error(e);
+                                      toast.error("Erro ao alterar status de férias.");
+                                    }
+                                  }}
+                                  title={f.emFerias ? "Desativar modo Férias" : "Ativar modo Férias para este colaborador"}
+                                  style={
+                                    f.emFerias
+                                      ? {
+                                          color: '#fff',
+                                          borderColor: '#0ea5e9',
+                                          background: 'linear-gradient(135deg, #0284c7, #0ea5e9)',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          whiteSpace: 'nowrap'
+                                        }
+                                      : {
+                                          color: '#0ea5e9',
+                                          borderColor: 'rgba(14, 165, 233, 0.35)',
+                                          background: 'rgba(14, 165, 233, 0.08)',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '6px',
+                                          whiteSpace: 'nowrap'
+                                        }
+                                  }
+                                >
+                                  <FiSun size={15} />
+                                  <span>{f.emFerias ? "Em Férias" : "De Férias"}</span>
+                                </BotaoAcao>
+
                                 <BotaoAcao
                                   onClick={() => setNotificandoFunc(f)}
                                   title="Enviar Notificação / Aviso para este Colaborador"
@@ -1611,6 +1724,14 @@ export default function DashboardAdmin() {
 
             {abaAtiva === "BANCO_HORAS" && (
               <PainelBancoHoras funcionarios={funcionarios} pontos={itens} />
+            )}
+
+            {abaAtiva === "FALTAS" && (
+              <PainelFaltasNaoJustificadas
+                funcionarios={funcionarios}
+                pontos={itens}
+                bancoHoras={bancoHoras}
+              />
             )}
 
             {abaAtiva === "JUSTIFICATIVAS" && (
