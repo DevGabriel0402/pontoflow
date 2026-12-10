@@ -87,8 +87,9 @@ export default function Login() {
         <Sub>Sua plataforma de gestão de ponto inteligente.</Sub>
 
         <Form onSubmit={handleSubmit}>
-          <label>Seu Email</label>
+          <label htmlFor="login-email">Seu Email</label>
           <input
+            id="login-email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             type="email"
@@ -97,9 +98,10 @@ export default function Login() {
             autoComplete="username"
           />
 
-          <label>Sua Senha</label>
+          <label htmlFor="login-senha">Sua Senha</label>
           <InputSenhaWrapper>
             <input
+              id="login-senha"
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
               type={mostrarSenha ? "text" : "password"}
@@ -111,8 +113,9 @@ export default function Login() {
               type="button"
               onClick={() => setMostrarSenha(!mostrarSenha)}
               title={mostrarSenha ? "Ocultar senha" : "Ver senha"}
+              aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
             >
-              {mostrarSenha ? <FiEyeOff size={18} /> : <FiEye size={18} />}
+              {mostrarSenha ? <FiEyeOff size={18} aria-hidden="true" /> : <FiEye size={18} aria-hidden="true" />}
             </button>
           </InputSenhaWrapper>
 

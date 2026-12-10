@@ -87,7 +87,8 @@ export function useSaldoBancoHoras(userId, perfil) {
                 }
             });
 
-        // Injetar Ausências/Férias/Recessos configurados na empresa
+        // Injetar Ausências/Férias/Recessos e Acordos de Horário configurados na empresa
+        const acordosFunc = {};
         (config?.ausencias || []).forEach(aus => {
           if (aus.userId === userId || !aus.userId) {
             try {
@@ -95,7 +96,16 @@ export function useSaldoBancoHoras(userId, perfil) {
               const f_end = new Date(`${aus.dataFim}T12:00:00`);
               while (d <= f_end) {
                 const key = format(d, "yyyy-MM-dd");
-                abonosFunc[key] = aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.motivo || "Abonado"));
+                if (aus.tipo === "ACORDO") {
+                  acordosFunc[key] = {
+                    horaEntrada: aus.horaEntrada,
+                    horaSaida: aus.horaSaida,
+                    motivo: aus.motivo || "",
+                    diaUnico: aus.dataInicio === aus.dataFim
+                  };
+                } else {
+                  abonosFunc[key] = aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.motivo || "Abonado"));
+                }
                 d.setDate(d.getDate() + 1);
               }
             } catch (e) { console.error("Erro ao processar ausência no hook saldo:", e); }
@@ -111,7 +121,8 @@ export function useSaldoBancoHoras(userId, perfil) {
             periodoInicio,
             periodoFim,
             feriados,
-            dataCriacao
+            dataCriacao,
+            acordosFunc
         );
 
         // Saldo automático (pontos vs jornada)

@@ -22,20 +22,42 @@ export default function SeletorAcordeao({ label, opcoes, value, onChange, carreg
     setAberto(false);
   };
 
+  const handleKeyDown = (e) => {
+    if (carregando) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      setAberto((prev) => !prev);
+    } else if (e.key === "Escape") {
+      setAberto(false);
+    }
+  };
+
   return (
     <Container>
       {label && <Label>{label}</Label>}
 
       <Wrapper>
-        <Header $aberto={aberto} onClick={() => !carregando && setAberto(!aberto)} $carregando={carregando}>
+        <Header
+          role="combobox"
+          tabIndex={carregando ? -1 : 0}
+          aria-expanded={aberto}
+          aria-haspopup="listbox"
+          aria-label={label || selecionado.label}
+          $aberto={aberto}
+          onClick={() => !carregando && setAberto(!aberto)}
+          onKeyDown={handleKeyDown}
+          $carregando={carregando}
+        >
           <span>{selecionado.label}</span>
-          {!carregando && <FiChevronDown size={18} />}
+          {!carregando && <FiChevronDown size={18} aria-hidden="true" />}
         </Header>
 
-        <Lista $aberto={aberto}>
+        <Lista role="listbox" $aberto={aberto}>
           {opcoes.map((op) => (
             <Opcao
               key={op.value}
+              role="option"
+              aria-selected={op.value === value}
               $ativo={op.value === value}
               onClick={() => handleSelect(op.value)}
             >
@@ -69,7 +91,8 @@ const Wrapper = styled.div`
 
 const Header = styled.div`
   height: 44px;
-  padding: 0 12px;
+  padding: 0 14px;
+  gap: 10px;
   border-radius: ${({ theme }) => theme.raio.lg};
   border: 1px solid ${({ theme, $aberto }) => $aberto ? theme.cores.azul : theme.cores.borda};
   background: ${({ theme }) => theme.cores.superficie};
@@ -82,7 +105,17 @@ const Header = styled.div`
   box-shadow: ${({ theme, $aberto }) => $aberto ? `0 0 0 3px ${theme.cores.azul}22` : "none"};
   opacity: ${({ $carregando }) => $carregando ? 0.7 : 1};
 
+  span {
+    font-size: 13.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
   svg {
+    flex-shrink: 0;
     transition: transform 0.2s ease;
     transform: ${({ $aberto }) => $aberto ? "rotate(180deg)" : "rotate(0)"};
     opacity: 0.7;

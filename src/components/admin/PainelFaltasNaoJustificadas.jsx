@@ -51,7 +51,7 @@ export default function PainelFaltasNaoJustificadas({ funcionarios = [], pontos 
 
   const opcoesColaboradores = useMemo(() => {
     return [
-      { value: "", label: "Todos os Colaboradores (A–Z)" },
+      { value: "", label: "Todos os colaboradores" },
       ...colaboradoresOrdenados.map((f) => ({ value: f.id, label: f.nome || f.email }))
     ];
   }, [colaboradoresOrdenados]);
@@ -143,6 +143,7 @@ export default function PainelFaltasNaoJustificadas({ funcionarios = [], pontos 
             }
           });
 
+        const acordosFunc = {};
         (config?.ausencias || []).forEach((aus) => {
           if (aus.userId === func.id || !aus.userId) {
             try {
@@ -150,15 +151,24 @@ export default function PainelFaltasNaoJustificadas({ funcionarios = [], pontos 
               const f = new Date(`${aus.dataFim}T12:00:00`);
               while (d <= f) {
                 const key = format(d, "yyyy-MM-dd");
-                abonosFunc[key] =
-                  aus.motivo ||
-                  (aus.tipo === "FERIAS"
-                    ? "Férias"
-                    : aus.tipo === "RECESSO"
-                    ? "Recesso"
-                    : aus.tipo === "FERIADO"
-                    ? "Feriado"
-                    : "Abonado");
+                if (aus.tipo === "ACORDO") {
+                  acordosFunc[key] = {
+                    horaEntrada: aus.horaEntrada,
+                    horaSaida: aus.horaSaida,
+                    motivo: aus.motivo || "",
+                    diaUnico: aus.dataInicio === aus.dataFim
+                  };
+                } else {
+                  abonosFunc[key] =
+                    aus.motivo ||
+                    (aus.tipo === "FERIAS"
+                      ? "Férias"
+                      : aus.tipo === "RECESSO"
+                      ? "Recesso"
+                      : aus.tipo === "FERIADO"
+                      ? "Feriado"
+                      : "Abonado");
+                }
                 d.setDate(d.getDate() + 1);
               }
             } catch (e) {
@@ -177,7 +187,8 @@ export default function PainelFaltasNaoJustificadas({ funcionarios = [], pontos 
           inicioCalculo,
           periodoFimFiltro,
           feriados,
-          dataCriacao
+          dataCriacao,
+          acordosFunc
         );
 
         const faltas = resumo
@@ -881,6 +892,10 @@ const BarraFiltros = styled.div`
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  padding: 12px;
+  border-radius: 16px;
+  background: ${({ theme }) => theme.cores.card};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
 `;
 
 const CampoBusca = styled.div`
@@ -899,18 +914,23 @@ const CampoBusca = styled.div`
 
   input {
     width: 100%;
-    height: 42px;
-    padding: 0 14px 0 40px;
-    border-radius: 10px;
-    background: ${({ theme }) => theme.cores.inputFundo};
-    border: 1px solid ${({ theme }) => theme.cores.inputBorda};
+    height: 44px;
+    padding: 0 14px 0 42px;
+    border-radius: ${({ theme }) => theme.raio.lg};
+    background: ${({ theme }) => theme.cores.superficie};
+    border: 1px solid ${({ theme }) => theme.cores.borda};
     color: ${({ theme }) => theme.cores.texto};
     font-size: 13.5px;
     outline: none;
-    transition: border-color 0.2s;
+    transition: border-color 0.2s, box-shadow 0.2s;
+
+    &:hover {
+      border-color: ${({ theme }) => theme.cores.bordaForte};
+    }
 
     &:focus {
       border-color: ${({ theme }) => theme.cores.azul};
+      box-shadow: 0 0 0 3px ${({ theme }) => theme.cores.azul}22;
     }
 
     &::placeholder {
@@ -921,7 +941,8 @@ const CampoBusca = styled.div`
 `;
 
 const SeletorBox = styled.div`
-  width: ${({ $small }) => ($small ? "200px" : "260px")};
+  width: ${({ $small }) => ($small ? "195px" : "250px")};
+  flex-shrink: 0;
 
   @media (max-width: 720px) {
     width: 100%;

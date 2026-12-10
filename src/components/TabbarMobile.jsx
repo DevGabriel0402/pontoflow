@@ -10,20 +10,20 @@ export default function TabbarMobile({ mostrarAdmin }) {
   const cols = mostrarAdmin ? 3 : 2;
 
   return (
-    <Barra $cols={cols} style={{ "--cor-primaria": corPrimaria }}>
-      <Item to="/home">
-        <FiHome size={18} />
+    <Barra aria-label="Navegação principal" $cols={cols} style={{ "--cor-primaria": corPrimaria }}>
+      <Item to="/home" aria-label="Início">
+        <FiHome size={18} aria-hidden="true" />
         <span>Home</span>
       </Item>
 
-      <Item to="/historico">
-        <FiClock size={18} />
+      <Item to="/historico" aria-label="Histórico">
+        <FiClock size={18} aria-hidden="true" />
         <span>Histórico</span>
       </Item>
 
       {mostrarAdmin && (
-        <Item to="/admin">
-          <FiShield size={18} />
+        <Item to="/admin" aria-label="Painel Administrativo">
+          <FiShield size={18} aria-hidden="true" />
           <span>Admin</span>
         </Item>
       )}
@@ -35,7 +35,7 @@ const Barra = styled.nav`
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 20px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   width: calc(100% - 32px);
   max-width: 600px;
   height: 66px;
@@ -55,6 +55,7 @@ const Barra = styled.nav`
 const baseItem = `
   border: 0;
   background: transparent;
+  min-height: 44px;
   display: flex;
   flex-direction: column;
   align-items: center;

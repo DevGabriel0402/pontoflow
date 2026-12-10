@@ -135,11 +135,7 @@ export default function DashboardAdmin() {
   const [abaAtiva, setAbaAtiva] = React.useState("DASHBOARD"); // DASHBOARD, HISTORICO, FUNCIONARIOS, CONFIG
   const [modalSenhaAberto, setModalSenhaAberto] = React.useState(false);
   const [modalCompartilharAberto, setModalCompartilharAberto] = React.useState(false);
-  const [secoesAbertasConfig, setSecoesAbertasConfig] = React.useState({ regime: true, geo: false });
-
-  const toggleSecaoConfig = (chave) => {
-    setSecoesAbertasConfig(prev => ({ ...prev, [chave]: !prev[chave] }));
-  };
+  const [subAbaConfig, setSubAbaConfig] = React.useState("regime");
   const [funcEditando, setFuncEditando] = React.useState(null);
   const [notificandoFunc, setNotificandoFunc] = React.useState(null);
   const [modalNotificarTodosAberto, setModalNotificarTodosAberto] = React.useState(false);
@@ -201,6 +197,8 @@ export default function DashboardAdmin() {
     dataInicio: format(new Date(), "yyyy-MM-dd"),
     dataFim: format(new Date(), "yyyy-MM-dd"),
     tipo: "FERIADO",
+    horaEntrada: "08:00",
+    horaSaida: "17:00",
     motivo: ""
   });
 
@@ -515,7 +513,8 @@ export default function DashboardAdmin() {
           }
         });
 
-      // Injetar Ausências/Férias/Recessos configurados na empresa
+      // Injetar Ausências/Férias/Recessos e Acordos de Horário configurados na empresa
+      const acordosFunc = {};
       (config?.ausencias || []).forEach(aus => {
         if (aus.userId === func.id || !aus.userId) {
           try {
@@ -523,7 +522,16 @@ export default function DashboardAdmin() {
             const f = new Date(`${aus.dataFim}T12:00:00`);
             while (d <= f) {
               const key = format(d, "yyyy-MM-dd");
-              abonosFunc[key] = aus.motivo || (aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.tipo === "FERIADO" ? "Feriado" : "Abonado")));
+              if (aus.tipo === "ACORDO") {
+                acordosFunc[key] = {
+                  horaEntrada: aus.horaEntrada,
+                  horaSaida: aus.horaSaida,
+                  motivo: aus.motivo || "",
+                  diaUnico: aus.dataInicio === aus.dataFim
+                };
+              } else {
+                abonosFunc[key] = aus.motivo || (aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.tipo === "FERIADO" ? "Feriado" : "Abonado")));
+              }
               d.setDate(d.getDate() + 1);
             }
           } catch (e) { console.error("Erro ao processar ausência:", e); }
@@ -541,7 +549,8 @@ export default function DashboardAdmin() {
         format(dataCriacaoTotal, "yyyy-MM-dd"),
         format(new Date(), "yyyy-MM-dd"),
         feriados,
-        dataCriacaoTotal
+        dataCriacaoTotal,
+        acordosFunc
       );
 
       const somaAuto = resumoHistorico.reduce((acc, d) => acc + (d.diferenca ?? 0), 0);
@@ -559,7 +568,8 @@ export default function DashboardAdmin() {
         dataInicio,
         dataFim,
         feriados,
-        dataCriacao
+        dataCriacao,
+        acordosFunc
       );
 
       resumosUser.forEach(r => {
@@ -1045,6 +1055,9 @@ export default function DashboardAdmin() {
                                 )}
                                 {f.emFerias === true && (
                                   <span title="Colaborador está com modo Férias ativo" style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
                                     background: 'rgba(14, 165, 233, 0.16)',
                                     color: '#0ea5e9',
                                     border: '1px solid rgba(14, 165, 233, 0.35)',
@@ -1053,18 +1066,18 @@ export default function DashboardAdmin() {
                                     borderRadius: '4px',
                                     fontWeight: '800',
                                     whiteSpace: 'nowrap'
-                                  }}>🌴 De Férias</span>
+                                  }}><FiSun size={11} aria-hidden="true" /> De Férias</span>
                                 )}
                               </div>
                             </td>
                             <td style={{ fontSize: 13, fontWeight: 700, color: 'var(--cor-primaria)' }}>{maskMatricula(f.matricula) || "—"}</td>
                             <td>{f.email}</td>
-                            <td style={{ fontSize: 12, whiteSpace: 'nowrap', fontWeight: 600, color: '#e1e1e6' }}>
+                            <td style={{ fontSize: 12, whiteSpace: 'nowrap', fontWeight: 600, color: 'inherit' }}>
                               {f.cargaHorariaSemanal
                                 ? f.cargaHorariaSemanal
                                 : f.jornada
                                   ? `${f.jornada.entrada} - ${f.jornada.saida}`
-                                  : <span style={{ color: '#666' }}>Não definida</span>
+                                  : <span style={{ opacity: 0.55 }}>Não definida</span>
                               }
                             </td>
                             <td>
@@ -1121,23 +1134,32 @@ export default function DashboardAdmin() {
                                 </BotaoAcao>
 
                                 <BotaoAcao
+                                  type="button"
                                   onClick={() => setNotificandoFunc(f)}
                                   title="Enviar Notificação / Aviso para este Colaborador"
+                                  aria-label={`Enviar notificação para ${f.nome}`}
                                   style={{ color: '#2f81f7', borderColor: 'rgba(47, 129, 247, 0.3)', background: 'rgba(47, 129, 247, 0.08)' }}
                                 >
-                                  <FiBell size={16} />
-                                </BotaoAcao>
-
-                                <BotaoAcao onClick={() => setFuncEditando(f)} title="Editar Funcionário">
-                                  <FiEdit2 size={16} />
+                                  <FiBell size={16} aria-hidden="true" />
                                 </BotaoAcao>
 
                                 <BotaoAcao
+                                  type="button"
+                                  onClick={() => setFuncEditando(f)}
+                                  title="Editar Funcionário"
+                                  aria-label={`Editar funcionário ${f.nome}`}
+                                >
+                                  <FiEdit2 size={16} aria-hidden="true" />
+                                </BotaoAcao>
+
+                                <BotaoAcao
+                                  type="button"
                                   onClick={() => handleResetarSenhaPadrao(f)}
                                   title="Resetar senha para a data de nascimento padrão"
+                                  aria-label={`Resetar senha de ${f.nome}`}
                                   style={{ color: '#e67e22', borderColor: 'rgba(230, 126, 34, 0.3)', background: 'rgba(230, 126, 34, 0.08)' }}
                                 >
-                                  <FiKey size={16} />
+                                  <FiKey size={16} aria-hidden="true" />
                                 </BotaoAcao>
 
                                 <BotaoAcao onClick={async () => {
@@ -1170,138 +1192,196 @@ export default function DashboardAdmin() {
                 <ConfigHeaderWrapper>
                   <div className="info">
                     <span className="tag-secao">
-                      <FiSettings size={12} /> Painel de Ajustes • Governança
+                      <FiSettings size={12} /> Configurações do Sistema
                     </span>
-                    <h2>Configurações do Sistema</h2>
-                    <p>Gerencie parâmetros operacionais, geofencing, segurança e personalização da instituição.</p>
+                    <h2>Central de Configurações</h2>
+                    <p>Gerencie regras de ponto, geolocalização da sede, calendário corporativo, dados e segurança.</p>
                   </div>
-                  <div className="status-empresa-box">
-                    <div className="dot" />
-                    <div className="empresa-info">
-                      <span className="label-empresa">INSTITUIÇÃO ATIVA</span>
-                      <strong>{tempNomePainel || nomePainel || "PontoFlow Admin"}</strong>
+
+                  <ConfigHeaderAcoes>
+                    <div className="status-empresa-box">
+                      <div className="dot" />
+                      <div className="empresa-info">
+                        <span className="label-empresa">INSTITUIÇÃO ATIVA</span>
+                        <strong>{tempNomePainel || nomePainel || "PontoFlow Admin"}</strong>
+                      </div>
                     </div>
-                  </div>
+
+                    <Botao
+                      onClick={handleSalvarConfig}
+                      disabled={salvandoConfig}
+                      style={{ height: 44, padding: "0 18px", whiteSpace: "nowrap" }}
+                    >
+                      <FiCheckSquare size={16} />
+                      <span>{salvandoConfig ? "Salvando..." : "Salvar Alterações"}</span>
+                    </Botao>
+                  </ConfigHeaderAcoes>
                 </ConfigHeaderWrapper>
 
-                {/* GRUPO 1: Jornada & Regras de Batida */}
-                <ConfigGrupo>
-                  <ConfigGrupoHeader>
-                    <div className="grupo-titulo">
-                      <FiClock size={14} color="var(--cor-primaria, #2f81f7)" />
-                      <span>Jornada & Regras de Batida</span>
-                    </div>
-                  </ConfigGrupoHeader>
-
-                  <ConfigGrupoCard>
-                    {/* 1. Regime de Registro de Ponto */}
-                    <ConfigItemLinha>
-                      <ConfigItemHeader $aberto={secoesAbertasConfig.regime} onClick={() => toggleSecaoConfig('regime')}>
-                        <ConfigItemLeft>
-                          <IconeBox style={{ color: 'var(--cor-primaria, #4facfe)', background: 'rgba(79, 172, 254, 0.12)' }}>
-                            <FiClock size={20} />
-                          </IconeBox>
-                          <AccordionTitulos>
-                            <h4>Regime de Registro de Ponto</h4>
-                            <p>Formato de batidas diárias para os colaboradores</p>
-                          </AccordionTitulos>
-                        </ConfigItemLeft>
-                        <ConfigItemRight>
-                          <PillValorAtual>
-                            {configPontosAtivos.length === 2 && configPontosAtivos.includes('entrada') && configPontosAtivos.includes('saida')
-                              ? "Entrada e Saída (2 batidas)"
-                              : "Personalizado"}
-                          </PillValorAtual>
-                          <AccordionChevron $aberto={secoesAbertasConfig.regime}>
-                            <FiChevronDown size={20} />
-                          </AccordionChevron>
-                        </ConfigItemRight>
-                      </ConfigItemHeader>
-
-                    {secoesAbertasConfig.regime && (
-                      <AccordionBody>
-                        <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: 'inherit', opacity: 0.85 }}>
-                          Defina a forma como os colaboradores registrarão as batidas diárias na instituição.
-                        </p>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
-                          <CardOpcaoRegime
-                            $ativo={configPontosAtivos.length === 2 && configPontosAtivos.includes('entrada') && configPontosAtivos.includes('saida')}
-                            onClick={() => setConfigPontosAtivos(['entrada', 'saida'])}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                              <strong>Somente Entrada e Saída (2 batidas)</strong>
-                              {(configPontosAtivos.length === 2 && configPontosAtivos.includes('entrada') && configPontosAtivos.includes('saida')) && (
-                                <span className="badge-ativo">Ativo</span>
-                              )}
-                            </div>
-                            <p>
-                              Fluxo suave e sem atrito. O colaborador registra a Entrada ao chegar e a Saída ao encerrar. Ideal para simplificar a rotina.
-                            </p>
-                          </CardOpcaoRegime>
+                <ConfigLayout>
+                  {/* Menu Lateral de Categorias */}
+                  <ConfigSidebar>
+                    <ConfigMenuGrupo>
+                      <span className="menu-label">Operação</span>
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "regime"}
+                        onClick={() => setSubAbaConfig("regime")}
+                      >
+                        <ConfigMenuIcon $cor="#2f81f7"><FiClock size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Regime de Ponto</strong>
+                          <span>Formato de batidas</span>
                         </div>
-                      </AccordionBody>
-                    )}
-                  </ConfigItemLinha>
+                      </ConfigMenuItem>
 
-                  {/* 2. Geofencing (Raio de Ponto) */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.geo} onClick={() => toggleSecaoConfig('geo')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#2ecc71', background: 'rgba(46, 204, 113, 0.12)' }}>
-                          <FiMapPin size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4>Geofencing & Localização da Sede</h4>
-                          <p>Raio de tolerância GPS e coordenadas da sede no mapa</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual>
-                          {configRaio ? `${configRaio}m • GPS Ativo` : "Não configurado"}
-                        </PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.geo}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "geo"}
+                        onClick={() => setSubAbaConfig("geo")}
+                      >
+                        <ConfigMenuIcon $cor="#16a34a"><FiMapPin size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Geofencing & Sede</strong>
+                          <span>Raio de {configRaio || 0}m</span>
+                        </div>
+                      </ConfigMenuItem>
 
-                    {secoesAbertasConfig.geo && (
-                      <AccordionBody>
-                        <ConfigBox style={{ background: 'transparent', padding: 0, border: 'none' }}>
-                          <p>Defina o raio de tolerância para batida de ponto na sede da instituição.</p>
-                          <div className="input-row">
-                            <input
-                              type="number"
-                              placeholder="Ex: 500"
-                              value={configRaio}
-                              onChange={(e) => setConfigRaio(e.target.value)}
-                            />
-                            <span>metros</span>
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "calendario"}
+                        onClick={() => setSubAbaConfig("calendario")}
+                      >
+                        <ConfigMenuIcon $cor="#d97706"><FiCalendar size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Calendário & Férias</strong>
+                          <span>{listaFeriados.length + listaAusencias.length} datas cadastradas</span>
+                        </div>
+                      </ConfigMenuItem>
+                    </ConfigMenuGrupo>
+
+                    <ConfigMenuGrupo>
+                      <span className="menu-label">Sistema & Dados</span>
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "identidade"}
+                        onClick={() => setSubAbaConfig("identidade")}
+                      >
+                        <ConfigMenuIcon $cor="#ea580c"><FiSettings size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Identidade do Painel</strong>
+                          <span>Nome da instituição</span>
+                        </div>
+                      </ConfigMenuItem>
+
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "backup"}
+                        onClick={() => setSubAbaConfig("backup")}
+                      >
+                        <ConfigMenuIcon $cor="#9333ea"><FiDatabase size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Backup & Restauração</strong>
+                          <span>Exportar / Importar JSON</span>
+                        </div>
+                      </ConfigMenuItem>
+                    </ConfigMenuGrupo>
+
+                    <ConfigMenuGrupo>
+                      <span className="menu-label">Conta</span>
+                      <ConfigMenuItem
+                        type="button"
+                        $ativo={subAbaConfig === "seguranca"}
+                        onClick={() => setSubAbaConfig("seguranca")}
+                      >
+                        <ConfigMenuIcon $cor="#0d9488"><FiShield size={16} /></ConfigMenuIcon>
+                        <div className="menu-texto">
+                          <strong>Segurança & Sessão</strong>
+                          <span>Acessos, senha e saída</span>
+                        </div>
+                      </ConfigMenuItem>
+                    </ConfigMenuGrupo>
+                  </ConfigSidebar>
+
+                  {/* Painel Principal da Categoria Ativa */}
+                  <ConfigPainel>
+                    {subAbaConfig === "regime" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#2f81f7", background: "rgba(47, 129, 247, 0.12)" }}>
+                            <FiClock size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Regime de Registro de Ponto</h3>
+                            <p>Defina como os colaboradores registram as batidas diárias no aplicativo.</p>
                           </div>
+                        </ConfigPainelTopo>
 
-                          <div style={{ marginTop: '24px' }}>
-                            <h4>Localização da Sede</h4>
-                            <p>Coordenadas centrais da instituição ou arraste o marcador no mapa.</p>
-                            <div className="input-grid" style={{ marginBottom: '16px' }}>
-                              <div className="input-group">
-                                <label>Latitude</label>
-                                <input
-                                  type="text"
-                                  placeholder="Latitude"
-                                  value={configLat}
-                                  onChange={(e) => setConfigLat(e.target.value)}
-                                />
+                        <ConfigPainelCorpo>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                            <CardOpcaoRegime
+                              $ativo={configPontosAtivos.length === 2 && configPontosAtivos.includes('entrada') && configPontosAtivos.includes('saida')}
+                              onClick={() => setConfigPontosAtivos(['entrada', 'saida'])}
+                            >
+                              <div className="regime-topo">
+                                <strong>Somente Entrada e Saída (2 batidas)</strong>
+                                {(configPontosAtivos.length === 2 && configPontosAtivos.includes('entrada') && configPontosAtivos.includes('saida')) && (
+                                  <span className="badge-ativo">Ativo</span>
+                                )}
                               </div>
-                              <div className="input-group">
-                                <label>Longitude</label>
-                                <input
-                                  type="text"
-                                  placeholder="Longitude"
-                                  value={configLng}
-                                  onChange={(e) => setConfigLng(e.target.value)}
-                                />
-                              </div>
-                            </div>
+                              <p>
+                                Fluxo direto e sem atrito. O colaborador registra a Entrada ao iniciar a jornada e a Saída ao encerrar o expediente.
+                              </p>
+                            </CardOpcaoRegime>
+                          </div>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
+                    )}
+
+                    {subAbaConfig === "geo" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#16a34a", background: "rgba(22, 163, 74, 0.12)" }}>
+                            <FiMapPin size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Geofencing & Localização da Sede</h3>
+                            <p>Configure o raio de tolerância GPS e arraste o marcador no mapa para posicionar a sede.</p>
+                          </div>
+                        </ConfigPainelTopo>
+
+                        <ConfigPainelCorpo>
+                          <ConfigGridCampos $cols={3}>
+                            <ConfigCampo>
+                              <label>Raio de Tolerância (metros)</label>
+                              <input
+                                type="number"
+                                placeholder="Ex: 120"
+                                value={configRaio}
+                                onChange={(e) => setConfigRaio(e.target.value)}
+                              />
+                            </ConfigCampo>
+                            <ConfigCampo>
+                              <label>Latitude da Sede</label>
+                              <input
+                                type="text"
+                                placeholder="Latitude"
+                                value={configLat}
+                                onChange={(e) => setConfigLat(e.target.value)}
+                              />
+                            </ConfigCampo>
+                            <ConfigCampo>
+                              <label>Longitude da Sede</label>
+                              <input
+                                type="text"
+                                placeholder="Longitude"
+                                value={configLng}
+                                onChange={(e) => setConfigLng(e.target.value)}
+                              />
+                            </ConfigCampo>
+                          </ConfigGridCampos>
+
+                          <MapaWrapper>
                             <MapaConfig
                               lat={Number(configLat)}
                               lng={Number(configLng)}
@@ -1311,416 +1391,381 @@ export default function DashboardAdmin() {
                                 setConfigLng(pos.lng);
                               }}
                             />
+                          </MapaWrapper>
+
+                          <ConfigAcoesRodape>
                             <BotaoGhost
                               onClick={() => {
                                 setConfigLat(-19.9440459);
                                 setConfigLng(-43.9147834);
                                 toast.success("Mapa resetado para a Sede");
                               }}
-                              style={{ marginTop: '12px', width: '100%', justifyContent: 'center' }}
                             >
                               <FiMapPin size={16} />
                               Resetar para Sede (Rua Caraça, 910)
                             </BotaoGhost>
-                          </div>
 
-                          <Botao
-                            onClick={handleSalvarConfig}
-                            disabled={salvandoConfig}
-                            style={{ marginTop: '24px', width: '100%', justifyContent: 'center' }}
-                          >
-                            {salvandoConfig ? "Salvando..." : <><FiCheckSquare size={18} /> Salvar Localização & Raio</>}
-                          </Botao>
-                        </ConfigBox>
-                      </AccordionBody>
+                            <Botao onClick={handleSalvarConfig} disabled={salvandoConfig}>
+                              <FiCheckSquare size={16} />
+                              {salvandoConfig ? "Salvando..." : "Salvar Localização & Raio"}
+                            </Botao>
+                          </ConfigAcoesRodape>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
                     )}
-                  </ConfigItemLinha>
 
-                  {/* 3. Calendário e Ausências */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.calendario} onClick={() => toggleSecaoConfig('calendario')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#f1c40f', background: 'rgba(241, 196, 15, 0.12)' }}>
-                          <FiCalendar size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4>Calendário Corporativo & Ausências</h4>
-                          <p>Gerencie feriados, recessos, férias e abonos</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual>
-                          {listaFeriados.length + listaAusencias.length} datas cadastradas
-                        </PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.calendario}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
-
-                    {secoesAbertasConfig.calendario && (
-                      <AccordionBody>
-                        <ConfigBox style={{ background: 'transparent', padding: 0, border: 'none' }}>
-                          <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#8d8d99' }}>Gerencie feriados, recessos e férias para garantir a precisão do banco de horas.</p>
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', background: 'rgba(255,255,255,0.02)', padding: '20px', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.04)' }}>
-                            <div className="input-group">
-                              <label>Tipo de Ausência</label>
-                              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                                {[
-                                  { value: "FERIADO", label: "Feriado", icon: <FiMapPin size={12} /> },
-                                  { value: "RECESSO", label: "Recesso", icon: <FiClock size={12} /> },
-                                  { value: "FERIAS", label: "Férias", icon: <FiUserPlus size={12} /> },
-                                  { value: "OUTRO", label: "Abono", icon: <FiCheckSquare size={12} /> }
-                                ].map(opt => (
-                                  <div
-                                    key={opt.value}
-                                    onClick={() => setNovaAusencia({ ...novaAusencia, tipo: opt.value, userId: opt.value === "FERIAS" ? novaAusencia.userId : "" })}
-                                    style={{
-                                      display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '10px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s',
-                                      background: novaAusencia.tipo === opt.value ? 'var(--cor-primaria, #2f81f7)' : 'rgba(255,255,255,0.05)',
-                                      color: novaAusencia.tipo === opt.value ? '#fff' : '#8d8d99',
-                                      border: '1px solid',
-                                      borderColor: novaAusencia.tipo === opt.value ? 'var(--cor-primaria, #2f81f7)' : 'rgba(255,255,255,0.05)'
-                                    }}
-                                  >
-                                    {opt.icon} {opt.label}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            {novaAusencia.tipo === "FERIAS" && (
-                              <div className="input-group" style={{ animation: 'fadeIn 0.3s ease' }}>
-                                <label>Selecionar Colaborador</label>
-                                <SeletorAcordeao
-                                  opcoes={opcoesFuncionarios}
-                                  value={novaAusencia.userId}
-                                  onChange={(val) => setNovaAusencia({ ...novaAusencia, userId: val })}
-                                />
-                              </div>
-                            )}
-
-                            <div className="input-grid">
-                              <div className="input-group">
-                                <label>Data Início</label>
-                                <input
-                                  type="date"
-                                  value={novaAusencia.dataInicio}
-                                  onChange={(e) => setNovaAusencia({ ...novaAusencia, dataInicio: e.target.value, dataFim: e.target.value > novaAusencia.dataFim ? e.target.value : novaAusencia.dataFim })}
-                                />
-                              </div>
-                              <div className="input-group">
-                                <label>Data Fim (opcional)</label>
-                                <input
-                                  type="date"
-                                  value={novaAusencia.dataFim}
-                                  onChange={(e) => setNovaAusencia({ ...novaAusencia, dataFim: e.target.value })}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="input-group">
-                              <label>Descrição / Motivo</label>
-                              <input
-                                type="text"
-                                placeholder="Ex: Férias Anuais, Feriado Municipal..."
-                                value={novaAusencia.motivo}
-                                onChange={(e) => setNovaAusencia({ ...novaAusencia, motivo: e.target.value })}
-                              />
-                            </div>
-
-                            <BotaoGhost
-                              onClick={() => {
-                                if (!novaAusencia.dataInicio) return toast.error("Selecione a data.");
-                                if (novaAusencia.tipo === "FERIAS" && !novaAusencia.userId) return toast.error("Selecione o colaborador.");
-
-                                if (novaAusencia.tipo === "FERIADO" && novaAusencia.dataInicio === novaAusencia.dataFim) {
-                                  if (listaFeriados.includes(novaAusencia.dataInicio)) {
-                                    toast.error("Este feriado já está cadastrado.");
-                                    return;
-                                  }
-                                  setListaFeriados([...listaFeriados, novaAusencia.dataInicio].sort());
-                                } else {
-                                  const id = Math.random().toString(36).substr(2, 9);
-                                  setListaAusencias([...listaAusencias, { ...novaAusencia, id }].sort((a, b) => a.dataInicio.localeCompare(b.dataInicio)));
-                                }
-
-                                toast.success("Adicionado à lista!", { icon: '📅' });
-                                setNovaAusencia({ ...novaAusencia, motivo: "" });
-                              }}
-                              style={{ background: 'rgba(255,255,255,0.05)', border: '1px dashed rgba(255,255,255,0.1)', height: '48px' }}
-                            >
-                              <FiPlus /> Adicionar ao Calendário
-                            </BotaoGhost>
+                    {subAbaConfig === "calendario" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#d97706", background: "rgba(217, 119, 6, 0.12)" }}>
+                            <FiCalendar size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Calendário Corporativo & Ausências</h3>
+                            <p>Cadastre feriados, recessos, férias e abonos para manter o banco de horas preciso.</p>
                           </div>
+                        </ConfigPainelTopo>
 
-                          <div style={{ marginTop: '28px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                              <h5 style={{ color: '#8d8d99', fontSize: '11px', textTransform: 'uppercase', margin: 0, letterSpacing: '0.5px' }}>Datas Confirmadas</h5>
-                              <span style={{ fontSize: '10px', color: '#666' }}>{listaFeriados.length + listaAusencias.length} registros</span>
-                            </div>
+                        <ConfigPainelCorpo>
+                          <CalendarioSplit>
+                            {/* Formulário de Nova Data */}
+                            <SubPainelForm>
+                              <h4 className="subtitulo-form">Adicionar Nova Data / Período</h4>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '400px', overflowY: 'auto', paddingRight: '8px' }}>
-                              {listaFeriados.map(f => (
-                                <div key={f} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: 'rgba(241, 196, 15, 0.03)', border: '1px solid rgba(241, 196, 15, 0.1)', borderRadius: '12px', transition: 'all 0.2s' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                    <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(241, 196, 15, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                      <FiCalendar size={16} color="#d97706" />
-                                    </div>
-                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                      <span style={{ fontSize: '13px', fontWeight: '700', color: 'inherit' }}>{format(new Date(`${f}T12:00:00`), "dd 'de' MMMM", { locale: ptBR })}</span>
-                                      <span style={{ fontSize: '11px', opacity: 0.75 }}>Feriado Nacional • {format(new Date(`${f}T12:00:00`), "yyyy")}</span>
-                                    </div>
-                                  </div>
-                                  <button
-                                    onClick={() => setListaFeriados(listaFeriados.filter(x => x !== f))}
-                                    style={{ background: 'transparent', border: 0, padding: '8px', color: '#eb4d4b', cursor: 'pointer', borderRadius: '8px' }}
-                                    className="hover-danger"
-                                  >
-                                    <FiTrash2 size={15} />
-                                  </button>
-                                </div>
-                              ))}
-                              {listaAusencias.map(aus => (
-                                <div key={aus.id} style={{
-                                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px',
-                                  background: aus.tipo === 'FERIAS' ? 'rgba(46, 204, 113, 0.05)' : 'rgba(47, 129, 247, 0.05)',
-                                  border: '1px solid',
-                                  borderColor: aus.tipo === 'FERIAS' ? 'rgba(46, 204, 113, 0.15)' : 'rgba(47, 129, 247, 0.15)',
-                                  borderRadius: '12px'
-                                }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                    <div style={{
-                                      width: '36px', height: '36px', borderRadius: '10px',
-                                      background: aus.tipo === 'FERIAS' ? 'rgba(46, 204, 113, 0.12)' : 'rgba(47, 129, 247, 0.12)',
-                                      display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                    }}>
-                                      {aus.tipo === 'FERIAS' ? <FiUserCheck size={16} color="#16a34a" /> : <FiClock size={16} color="#2f81f7" />}
-                                    </div>
-                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                      <span style={{ fontSize: '13px', fontWeight: '700', color: 'inherit' }}>
-                                        {format(new Date(`${aus.dataInicio}T12:00:00`), "dd/MM")}
-                                        {aus.dataFim !== aus.dataInicio && ` — ${format(new Date(`${aus.dataFim}T12:00:00`), "dd/MM")}`}
-                                      </span>
-                                      <span style={{ fontSize: '11px', opacity: 0.75 }}>
-                                        {aus.tipo === 'FERIAS'
-                                          ? `Férias: ${funcionarios.find(f => f.id === aus.userId)?.nome}`
-                                          : (aus.tipo === 'FERIADO' ? 'Feriado' : aus.tipo === 'RECESSO' ? 'Recesso Corporativo' : 'Outra Ausência')}
-                                        {aus.motivo && ` • ${aus.motivo}`}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <button
-                                    onClick={() => setListaAusencias(listaAusencias.filter(x => x.id !== aus.id))}
-                                    style={{ background: 'transparent', border: 0, padding: '8px', color: '#eb4d4b', cursor: 'pointer', borderRadius: '8px' }}
-                                  >
-                                    <FiTrash2 size={15} />
-                                  </button>
-                                </div>
-                              ))}
-                              {listaFeriados.length === 0 && listaAusencias.length === 0 && (
-                                <div style={{ textAlign: 'center', padding: '40px 20px', color: '#666', fontSize: '13px', border: '1px dashed rgba(255,255,255,0.06)', borderRadius: '16px', background: 'rgba(255,255,255,0.01)' }}>
-                                  <FiCalendar size={24} style={{ marginBottom: '12px', opacity: 0.2 }} />
-                                  <p style={{ margin: 0 }}>Nenhuma data cadastrada para este ano.</p>
-                                </div>
+                              <ConfigCampo>
+                                <label>Tipo de Registro</label>
+                                <ChipsTipoAusencia>
+                                  {[
+                                    { value: "FERIADO", label: "Feriado", icon: <FiMapPin size={13} /> },
+                                    { value: "RECESSO", label: "Recesso", icon: <FiClock size={13} /> },
+                                    { value: "FERIAS", label: "Férias", icon: <FiSun size={13} /> },
+                                    { value: "ACORDO", label: "Acordo", icon: <FiFileText size={13} /> },
+                                    { value: "OUTRO", label: "Abono", icon: <FiCheckSquare size={13} /> }
+                                  ].map(opt => (
+                                    <ChipTipoBtn
+                                      key={opt.value}
+                                      type="button"
+                                      $ativo={novaAusencia.tipo === opt.value}
+                                      onClick={() => setNovaAusencia({
+                                        ...novaAusencia,
+                                        tipo: opt.value,
+                                        userId: (opt.value === "FERIAS" || opt.value === "ACORDO") ? novaAusencia.userId : ""
+                                      })}
+                                    >
+                                      {opt.icon}
+                                      <span>{opt.label}</span>
+                                    </ChipTipoBtn>
+                                  ))}
+                                </ChipsTipoAusencia>
+                              </ConfigCampo>
+
+                              {(novaAusencia.tipo === "FERIAS" || novaAusencia.tipo === "ACORDO") && (
+                                <ConfigCampo>
+                                  <label>Selecionar Colaborador</label>
+                                  <SeletorAcordeao
+                                    opcoes={opcoesFuncionarios}
+                                    value={novaAusencia.userId}
+                                    onChange={(val) => setNovaAusencia({ ...novaAusencia, userId: val })}
+                                  />
+                                </ConfigCampo>
                               )}
-                            </div>
-                          </div>
 
-                          <Botao
-                            onClick={handleSalvarConfig}
-                            disabled={salvandoConfig}
-                            style={{ marginTop: '24px', width: '100%', justifyContent: 'center', height: '52px' }}
-                          >
-                            {salvandoConfig ? "Gravando Alterações..." : <><FiCheckSquare size={18} /> Salvar Calendário Corporativo</>}
-                          </Botao>
-                        </ConfigBox>
-                      </AccordionBody>
+                              {novaAusencia.tipo === "ACORDO" && (
+                                <ConfigGridCampos $cols={2}>
+                                  <ConfigCampo>
+                                    <label>Entrada Fixada (Acordo)</label>
+                                    <input
+                                      type="time"
+                                      value={novaAusencia.horaEntrada || "08:00"}
+                                      onChange={(e) => setNovaAusencia({ ...novaAusencia, horaEntrada: e.target.value })}
+                                    />
+                                  </ConfigCampo>
+                                  <ConfigCampo>
+                                    <label>Saída Fixada (Acordo)</label>
+                                    <input
+                                      type="time"
+                                      value={novaAusencia.horaSaida || "17:00"}
+                                      onChange={(e) => setNovaAusencia({ ...novaAusencia, horaSaida: e.target.value })}
+                                    />
+                                  </ConfigCampo>
+                                </ConfigGridCampos>
+                              )}
+
+                              <ConfigGridCampos $cols={2}>
+                                <ConfigCampo>
+                                  <label>Data Início</label>
+                                  <input
+                                    type="date"
+                                    value={novaAusencia.dataInicio}
+                                    onChange={(e) => setNovaAusencia({ ...novaAusencia, dataInicio: e.target.value, dataFim: e.target.value > novaAusencia.dataFim ? e.target.value : novaAusencia.dataFim })}
+                                  />
+                                </ConfigCampo>
+                                <ConfigCampo>
+                                  <label>Data Fim (opcional)</label>
+                                  <input
+                                    type="date"
+                                    value={novaAusencia.dataFim}
+                                    onChange={(e) => setNovaAusencia({ ...novaAusencia, dataFim: e.target.value })}
+                                  />
+                                </ConfigCampo>
+                              </ConfigGridCampos>
+
+                              <ConfigCampo>
+                                <label>Descrição / Motivo</label>
+                                <input
+                                  type="text"
+                                  placeholder="Ex: Férias Anuais, Feriado Municipal..."
+                                  value={novaAusencia.motivo}
+                                  onChange={(e) => setNovaAusencia({ ...novaAusencia, motivo: e.target.value })}
+                                />
+                              </ConfigCampo>
+
+                              <BtnAdicionarData
+                                type="button"
+                                onClick={() => {
+                                  if (!novaAusencia.dataInicio) return toast.error("Selecione a data.");
+                                  if ((novaAusencia.tipo === "FERIAS" || novaAusencia.tipo === "ACORDO") && !novaAusencia.userId) {
+                                    return toast.error("Selecione o colaborador.");
+                                  }
+                                  if (novaAusencia.tipo === "ACORDO") {
+                                    if (!novaAusencia.horaEntrada || !novaAusencia.horaSaida) {
+                                      return toast.error("Informe o horário de entrada e saída do acordo.");
+                                    }
+                                    if (novaAusencia.horaSaida <= novaAusencia.horaEntrada) {
+                                      return toast.error("O horário de saída deve ser maior que o de entrada.");
+                                    }
+                                  }
+
+                                  if (novaAusencia.tipo === "FERIADO" && novaAusencia.dataInicio === novaAusencia.dataFim) {
+                                    if (listaFeriados.includes(novaAusencia.dataInicio)) {
+                                      toast.error("Este feriado já está cadastrado.");
+                                      return;
+                                    }
+                                    setListaFeriados([...listaFeriados, novaAusencia.dataInicio].sort());
+                                  } else {
+                                    const id = Math.random().toString(36).substr(2, 9);
+                                    const novoRegistro = {
+                                      id,
+                                      userId: novaAusencia.userId || "",
+                                      dataInicio: novaAusencia.dataInicio,
+                                      dataFim: novaAusencia.dataFim || novaAusencia.dataInicio,
+                                      tipo: novaAusencia.tipo,
+                                      motivo: novaAusencia.motivo || "",
+                                      ...(novaAusencia.tipo === "ACORDO" ? {
+                                        horaEntrada: novaAusencia.horaEntrada,
+                                        horaSaida: novaAusencia.horaSaida
+                                      } : {})
+                                    };
+                                    setListaAusencias([...listaAusencias, novoRegistro].sort((a, b) => a.dataInicio.localeCompare(b.dataInicio)));
+                                  }
+
+                                  toast.success("Adicionado à lista! Clique em Salvar para confirmar.", { icon: "📅" });
+                                  setNovaAusencia({ ...novaAusencia, motivo: "" });
+                                }}
+                              >
+                                <FiPlus size={16} />
+                                <span>Adicionar ao Calendário</span>
+                              </BtnAdicionarData>
+                            </SubPainelForm>
+
+                            {/* Lista de Datas Confirmadas */}
+                            <SubPainelLista>
+                              <div className="lista-topo">
+                                <h4>Datas Cadastradas</h4>
+                                <span className="pill-count">{listaFeriados.length + listaAusencias.length}</span>
+                              </div>
+
+                              <ListaDatasScroll>
+                                {listaFeriados.map(f => (
+                                  <ItemDataCard key={f} $tipo="FERIADO">
+                                    <div className="data-left">
+                                      <div className="data-icone">
+                                        <FiCalendar size={15} />
+                                      </div>
+                                      <div className="data-textos">
+                                        <strong>{format(new Date(`${f}T12:00:00`), "dd 'de' MMMM", { locale: ptBR })}</strong>
+                                        <span>Feriado Nacional • {format(new Date(`${f}T12:00:00`), "yyyy")}</span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn-del"
+                                      onClick={() => setListaFeriados(listaFeriados.filter(x => x !== f))}
+                                      title="Remover feriado"
+                                    >
+                                      <FiTrash2 size={15} />
+                                    </button>
+                                  </ItemDataCard>
+                                ))}
+
+                                {listaAusencias.map(aus => (
+                                  <ItemDataCard key={aus.id} $tipo={aus.tipo}>
+                                    <div className="data-left">
+                                      <div className="data-icone">
+                                        {aus.tipo === "FERIAS" ? <FiSun size={15} /> : aus.tipo === "ACORDO" ? <FiFileText size={15} /> : <FiClock size={15} />}
+                                      </div>
+                                      <div className="data-textos">
+                                        <strong>
+                                          {format(new Date(`${aus.dataInicio}T12:00:00`), "dd/MM")}
+                                          {aus.dataFim !== aus.dataInicio && ` — ${format(new Date(`${aus.dataFim}T12:00:00`), "dd/MM")}`}
+                                        </strong>
+                                        <span>
+                                          {aus.tipo === "FERIAS"
+                                            ? `Férias: ${funcionarios.find(f => f.id === aus.userId)?.nome || "Colaborador"}`
+                                            : aus.tipo === "ACORDO"
+                                              ? `Acordo: ${funcionarios.find(f => f.id === aus.userId)?.nome || "Colaborador"} • ${aus.horaEntrada} às ${aus.horaSaida}`
+                                              : (aus.tipo === "FERIADO" ? "Feriado" : aus.tipo === "RECESSO" ? "Recesso Corporativo" : "Abono / Ausência")}
+                                          {aus.motivo && ` • ${aus.motivo}`}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn-del"
+                                      onClick={() => setListaAusencias(listaAusencias.filter(x => x.id !== aus.id))}
+                                      title="Remover ausência"
+                                    >
+                                      <FiTrash2 size={15} />
+                                    </button>
+                                  </ItemDataCard>
+                                ))}
+
+                                {listaFeriados.length === 0 && listaAusencias.length === 0 && (
+                                  <VazioDatas>
+                                    <FiCalendar size={26} />
+                                    <p>Nenhuma data cadastrada ainda.</p>
+                                  </VazioDatas>
+                                )}
+                              </ListaDatasScroll>
+                            </SubPainelLista>
+                          </CalendarioSplit>
+
+                          <ConfigAcoesRodape>
+                            <Botao onClick={handleSalvarConfig} disabled={salvandoConfig}>
+                              <FiCheckSquare size={16} />
+                              {salvandoConfig ? "Gravando Alterações..." : "Salvar Calendário Corporativo"}
+                            </Botao>
+                          </ConfigAcoesRodape>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
                     )}
-                  </ConfigItemLinha>
-                </ConfigGrupoCard>
-              </ConfigGrupo>
 
-              {/* GRUPO 2: Instituição & Dados */}
-              <ConfigGrupo>
-                <ConfigGrupoHeader>
-                  <div className="grupo-titulo">
-                    <FiSettings size={14} color="#e67e22" />
-                    <span>Instituição & Dados</span>
-                  </div>
-                </ConfigGrupoHeader>
+                    {subAbaConfig === "identidade" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#ea580c", background: "rgba(234, 88, 12, 0.12)" }}>
+                            <FiSettings size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Identidade do Painel</h3>
+                            <p>Personalize o nome da instituição exibido no topo, na sidebar e nos relatórios PDF.</p>
+                          </div>
+                        </ConfigPainelTopo>
 
-                <ConfigGrupoCard>
-                  {/* 4. Identidade do Painel */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.identidade} onClick={() => toggleSecaoConfig('identidade')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#e67e22', background: 'rgba(230, 126, 34, 0.12)' }}>
-                          <FiSettings size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4>Identidade do Painel</h4>
-                          <p>Personalize o nome da empresa/instituição no sistema</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual>
-                          {tempNomePainel || nomePainel || "Padrão"}
-                        </PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.identidade}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
-
-                    {secoesAbertasConfig.identidade && (
-                      <AccordionBody>
-                        <ConfigBox style={{ background: 'transparent', padding: 0, border: 'none' }}>
-                          <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#8d8d99' }}>
-                            Personalize o nome que aparece no topo e na barra lateral do painel.
-                          </p>
-                          <div className="input-group" style={{ marginBottom: '20px' }}>
-                            <label>Nome do Painel</label>
+                        <ConfigPainelCorpo>
+                          <ConfigCampo style={{ maxWidth: 520 }}>
+                            <label>Nome do Painel / Instituição</label>
                             <input
                               type="text"
                               value={tempNomePainel}
                               onChange={(e) => setTempNomePainel(e.target.value)}
                               placeholder="Ex: Minha Empresa"
                             />
+                          </ConfigCampo>
+
+                          <ConfigAcoesRodape>
+                            <Botao onClick={handleSalvarConfig} disabled={salvandoConfig}>
+                              <FiCheckSquare size={16} />
+                              {salvandoConfig ? "Salvando..." : "Salvar Identidade"}
+                            </Botao>
+                          </ConfigAcoesRodape>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
+                    )}
+
+                    {subAbaConfig === "backup" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#9333ea", background: "rgba(147, 51, 234, 0.12)" }}>
+                            <FiDatabase size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Backup & Restauração de Dados</h3>
+                            <p>Exporte cópias de segurança em JSON ou restaure dados salvos anteriormente.</p>
                           </div>
-                          <Botao
-                            onClick={handleSalvarConfig}
-                            disabled={salvandoConfig}
-                            style={{ width: '100%', justifyContent: 'center', height: '48px' }}
-                          >
-                            {salvandoConfig ? <FiSettings className="spin" /> : <FiCheckSquare size={18} />}
-                            Salvar Identidade
-                          </Botao>
-                        </ConfigBox>
-                      </AccordionBody>
-                    )}
-                  </ConfigItemLinha>
+                        </ConfigPainelTopo>
 
-                  {/* 5. Backup & Restauração dos Dados */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.backup} onClick={() => toggleSecaoConfig('backup')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#9b59b6', background: 'rgba(155, 89, 182, 0.12)' }}>
-                          <FiDatabase size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4>Backup & Restauração de Dados</h4>
-                          <p>Baixe cópias de segurança ou restaure dados do sistema</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual>JSON • Local</PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.backup}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
+                        <ConfigPainelCorpo>
+                          <AcaoCardsGrid>
+                            <CardAcaoConfig type="button" onClick={handleBaixarBackup} disabled={processandoBackup}>
+                              <div className="card-icone" style={{ color: "#2f81f7", background: "rgba(47, 129, 247, 0.12)" }}>
+                                <FiDownload size={22} />
+                              </div>
+                              <strong>Baixar Backup Completo</strong>
+                              <span>Gera um arquivo JSON com todos os registros da instituição para guarda local.</span>
+                            </CardAcaoConfig>
 
-                    {secoesAbertasConfig.backup && (
-                      <AccordionBody>
-                        <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#8d8d99' }}>
-                          Baixe os dados da instituição em formato JSON ou restaure um arquivo salvo anteriormente.
-                        </p>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                          <BotaoGhost onClick={handleBaixarBackup} disabled={processandoBackup} style={{ width: '100%', justifyContent: 'center' }}>
-                            <FiDownload size={16} /> Baixar Backup
-                          </BotaoGhost>
-                          <BotaoGhost onClick={() => backupInputRef.current?.click()} disabled={processandoBackup} style={{ width: '100%', justifyContent: 'center' }}>
-                            <FiUpload size={16} /> Restaurar Backup
-                          </BotaoGhost>
+                            <CardAcaoConfig type="button" onClick={() => backupInputRef.current?.click()} disabled={processandoBackup}>
+                              <div className="card-icone" style={{ color: "#9333ea", background: "rgba(147, 51, 234, 0.12)" }}>
+                                <FiUpload size={22} />
+                              </div>
+                              <strong>Restaurar Backup JSON</strong>
+                              <span>Importa um arquivo salvo mesclando os dados sem apagar os registros atuais.</span>
+                            </CardAcaoConfig>
+                          </AcaoCardsGrid>
                           <input ref={backupInputRef} type="file" accept="application/json,.json" onChange={handleRestaurarBackup} hidden />
-                        </div>
-                      </AccordionBody>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
                     )}
-                  </ConfigItemLinha>
-                </ConfigGrupoCard>
-              </ConfigGrupo>
 
-              {/* GRUPO 3: Conta & Segurança */}
-              <ConfigGrupo>
-                <ConfigGrupoHeader>
-                  <div className="grupo-titulo">
-                    <FiShield size={14} color="#1abc9c" />
-                    <span>Conta & Segurança</span>
-                  </div>
-                </ConfigGrupoHeader>
+                    {subAbaConfig === "seguranca" && (
+                      <ConfigPainelCard>
+                        <ConfigPainelTopo>
+                          <IconeBox style={{ color: "#0d9488", background: "rgba(13, 148, 136, 0.12)" }}>
+                            <FiShield size={22} />
+                          </IconeBox>
+                          <div>
+                            <h3>Segurança, Acessos & Sessão</h3>
+                            <p>Gerencie credenciais, cadastro de novos colaboradores e sessão ativa neste dispositivo.</p>
+                          </div>
+                        </ConfigPainelTopo>
 
-                <ConfigGrupoCard>
-                  {/* 6. Segurança e Gestão de Acessos */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.acessos} onClick={() => toggleSecaoConfig('acessos')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#1abc9c', background: 'rgba(26, 188, 156, 0.12)' }}>
-                          <FiShield size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4>Segurança & Gestão de Acessos</h4>
-                          <p>Troca de senha e cadastramento de novos usuários</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual>Acesso Administrativo</PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.acessos}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
+                        <ConfigPainelCorpo>
+                          <AcaoCardsGrid>
+                            <CardAcaoConfig type="button" onClick={() => setAbaAtiva("CADASTRO")}>
+                              <div className="card-icone" style={{ color: "#2f81f7", background: "rgba(47, 129, 247, 0.12)" }}>
+                                <FiUserPlus size={22} />
+                              </div>
+                              <strong>Cadastrar Funcionário</strong>
+                              <span>Adicione novos colaboradores ou administradores à sua equipe.</span>
+                            </CardAcaoConfig>
 
-                    {secoesAbertasConfig.acessos && (
-                      <AccordionBody>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                          <BotaoGhost onClick={() => setAbaAtiva("CADASTRO")} style={{ width: '100%', justifyContent: 'center' }}>
-                            <FiUserPlus size={16} /> Cadastrar Funcionário
-                          </BotaoGhost>
-                          <BotaoGhost onClick={() => setModalSenhaAberto(true)} style={{ width: '100%', justifyContent: 'center' }}>
-                            <FiLock size={16} /> Trocar Minha Senha
-                          </BotaoGhost>
-                        </div>
-                      </AccordionBody>
+                            <CardAcaoConfig type="button" onClick={() => setModalSenhaAberto(true)}>
+                              <div className="card-icone" style={{ color: "#0d9488", background: "rgba(13, 148, 136, 0.12)" }}>
+                                <FiLock size={22} />
+                              </div>
+                              <strong>Trocar Minha Senha</strong>
+                              <span>Atualize sua senha de acesso administrativo com segurança.</span>
+                            </CardAcaoConfig>
+                          </AcaoCardsGrid>
+
+                          <ZonaSessao>
+                            <div>
+                              <strong>Encerrar Sessão</strong>
+                              <span>Desconecta sua conta administrativa deste navegador com segurança.</span>
+                            </div>
+                            <BtnSairSessao type="button" onClick={logout}>
+                              <FiLogOut size={16} />
+                              <span>Sair da Conta</span>
+                            </BtnSairSessao>
+                          </ZonaSessao>
+                        </ConfigPainelCorpo>
+                      </ConfigPainelCard>
                     )}
-                  </ConfigItemLinha>
-
-                  {/* 7. Sessão */}
-                  <ConfigItemLinha>
-                    <ConfigItemHeader $aberto={secoesAbertasConfig.sessao} onClick={() => toggleSecaoConfig('sessao')}>
-                      <ConfigItemLeft>
-                        <IconeBox style={{ color: '#eb4d4b', background: 'rgba(235, 77, 75, 0.12)' }}>
-                          <FiLogOut size={20} />
-                        </IconeBox>
-                        <AccordionTitulos>
-                          <h4 style={{ color: '#eb4d4b' }}>Sessão do Usuário</h4>
-                          <p>Encerrar sessão atual neste dispositivo</p>
-                        </AccordionTitulos>
-                      </ConfigItemLeft>
-                      <ConfigItemRight>
-                        <PillValorAtual style={{ borderColor: 'rgba(235, 77, 75, 0.2)', color: '#eb4d4b' }}>Conectado</PillValorAtual>
-                        <AccordionChevron $aberto={secoesAbertasConfig.sessao}>
-                          <FiChevronDown size={20} />
-                        </AccordionChevron>
-                      </ConfigItemRight>
-                    </ConfigItemHeader>
-
-                    {secoesAbertasConfig.sessao && (
-                      <AccordionBody>
-                        <BotaoGhost
-                          onClick={logout}
-                          style={{ width: '100%', justifyContent: 'center', borderColor: 'rgba(235, 77, 75, 0.3)', color: '#eb4d4b' }}
-                        >
-                          <FiLogOut size={16} /> Sair da Conta
-                        </BotaoGhost>
-                      </AccordionBody>
-                    )}
-                  </ConfigItemLinha>
-                </ConfigGrupoCard>
-              </ConfigGrupo>
-            </ConfigContainer>
-          )}
+                  </ConfigPainel>
+                </ConfigLayout>
+              </ConfigContainer>
+            )}
 
             {abaAtiva === "BANCO_HORAS" && (
               <PainelBancoHoras funcionarios={funcionarios} pontos={itens} />
@@ -2662,10 +2707,8 @@ const BtnNotificar = styled.button`
 const ConfigContainer = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  max-width: 960px;
+  gap: 20px;
   width: 100%;
-  margin: 0 auto;
   padding-bottom: 50px;
 `;
 
@@ -2673,17 +2716,17 @@ const ConfigHeaderWrapper = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  padding: 24px 28px;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 22px 26px;
   background: ${({ theme }) => theme.cores.card};
   border: 1px solid ${({ theme }) => theme.cores.borda};
-  border-radius: 20px;
-  box-shadow: ${({ theme }) => theme.sombra.suave};
+  border-radius: 18px;
 
   .info {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
 
     .tag-secao {
       display: inline-flex;
@@ -2695,7 +2738,7 @@ const ConfigHeaderWrapper = styled.div`
       letter-spacing: 0.6px;
       color: var(--cor-primaria, #2f81f7);
       background: rgba(47, 129, 247, 0.1);
-      padding: 4px 12px;
+      padding: 4px 10px;
       border-radius: 999px;
       width: fit-content;
     }
@@ -2715,141 +2758,579 @@ const ConfigHeaderWrapper = styled.div`
     }
   }
 
+  @media (max-width: 768px) {
+    padding: 18px;
+  }
+`;
+
+const ConfigHeaderAcoes = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+
   .status-empresa-box {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     background: ${({ theme }) => theme.cores.superficie2};
     border: 1px solid ${({ theme }) => theme.cores.borda};
-    padding: 10px 16px;
-    border-radius: 14px;
-    flex-shrink: 0;
+    padding: 8px 14px;
+    border-radius: 12px;
 
     .dot {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
       background: #2ecc71;
-      box-shadow: 0 0 10px rgba(46, 204, 113, 0.5);
+      box-shadow: 0 0 8px rgba(46, 204, 113, 0.5);
+      flex-shrink: 0;
     }
 
     .empresa-info {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
 
       .label-empresa {
         font-size: 9px;
         font-weight: 800;
-        letter-spacing: 0.8px;
+        letter-spacing: 0.7px;
         color: ${({ theme }) => theme.cores.texto2};
       }
 
       strong {
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 700;
         color: ${({ theme }) => theme.cores.texto};
       }
     }
   }
+`;
 
-  @media (max-width: 768px) {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 20px;
-    .status-empresa-box { width: 100%; }
+const ConfigLayout = styled.div`
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 980px) {
+    grid-template-columns: 1fr;
   }
 `;
 
-const ConfigGrupo = styled.section`
+const ConfigSidebar = styled.aside`
+  background: ${({ theme }) => theme.cores.card};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+  border-radius: 18px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-`;
+  gap: 16px;
+  position: sticky;
+  top: 20px;
 
-const ConfigGrupoHeader = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 6px;
-
-  .grupo-titulo {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    color: ${({ theme }) => theme.cores.texto2};
+  @media (max-width: 980px) {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   }
 `;
 
-const ConfigGrupoCard = styled.div`
+const ConfigMenuGrupo = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  .menu-label {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+    color: ${({ theme }) => theme.cores.texto2};
+    padding: 4px 10px 6px;
+  }
+`;
+
+const ConfigMenuItem = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid ${({ theme, $ativo }) => ($ativo ? `${theme.cores.azul}44` : "transparent")};
+  background: ${({ theme, $ativo }) => ($ativo ? `${theme.cores.azul}14` : "transparent")};
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    background: ${({ theme, $ativo }) => ($ativo ? `${theme.cores.azul}1a` : theme.cores.destaqueHover)};
+  }
+
+  .menu-texto {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+
+    strong {
+      font-size: 13px;
+      font-weight: 700;
+      color: ${({ theme, $ativo }) => ($ativo ? theme.cores.azul : theme.cores.texto)};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    span {
+      font-size: 11px;
+      color: ${({ theme }) => theme.cores.texto2};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+`;
+
+const ConfigMenuIcon = styled.div`
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: ${({ $cor }) => `${$cor}18`};
+  color: ${({ $cor }) => $cor};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+`;
+
+const ConfigPainel = styled.div`
+  min-width: 0;
+`;
+
+const ConfigPainelCard = styled.div`
   background: ${({ theme }) => theme.cores.card};
   border: 1px solid ${({ theme }) => theme.cores.borda};
   border-radius: 18px;
   overflow: hidden;
-  box-shadow: ${({ theme }) => theme.sombra.suave};
-  display: flex;
-  flex-direction: column;
-`;
+  animation: fadeInConfig 0.2s ease-out;
 
-const ConfigItemLinha = styled.div`
-  border-bottom: 1px solid ${({ theme }) => theme.cores.borda};
-  transition: all 0.2s ease;
-
-  &:last-child {
-    border-bottom: none;
+  @keyframes fadeInConfig {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 `;
 
-const ConfigItemHeader = styled.div`
+const ConfigPainelTopo = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 24px;
+  border-bottom: 1px solid ${({ theme }) => theme.cores.borda};
+  background: ${({ theme }) => theme.cores.superficie2};
+
+  h3 {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: ${({ theme }) => theme.cores.texto};
+  }
+
+  p {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: ${({ theme }) => theme.cores.texto2};
+  }
+`;
+
+const ConfigPainelCorpo = styled.div`
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+
+  @media (max-width: 640px) {
+    padding: 18px;
+  }
+`;
+
+const ConfigGridCampos = styled.div`
+  display: grid;
+  grid-template-columns: repeat(${({ $cols }) => $cols || 2}, minmax(0, 1fr));
+  gap: 14px;
+
+  @media (max-width: 720px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const ConfigCampo = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  label {
+    font-size: 12px;
+    font-weight: 700;
+    color: ${({ theme }) => theme.cores.texto2};
+  }
+
+  input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: ${({ theme }) => theme.cores.superficie};
+    border: 1px solid ${({ theme }) => theme.cores.borda};
+    color: ${({ theme }) => theme.cores.texto};
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+
+    &:focus {
+      border-color: ${({ theme }) => theme.cores.azul};
+      box-shadow: 0 0 0 3px ${({ theme }) => theme.cores.azul}22;
+    }
+
+    &::placeholder {
+      color: ${({ theme }) => theme.cores.texto2};
+      opacity: 0.65;
+    }
+  }
+`;
+
+const MapaWrapper = styled.div`
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+`;
+
+const ConfigAcoesRodape = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid ${({ theme }) => theme.cores.borda};
+`;
+
+const CalendarioSplit = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const SubPainelForm = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-radius: 14px;
+  background: ${({ theme }) => theme.cores.superficie2};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+
+  .subtitulo-form {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 800;
+    color: ${({ theme }) => theme.cores.texto};
+  }
+`;
+
+const ChipsTipoAusencia = styled.div`
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
+const ChipTipoBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background: ${({ theme, $ativo }) => ($ativo ? theme.cores.azul : theme.cores.superficie)};
+  color: ${({ theme, $ativo }) => ($ativo ? "#ffffff" : theme.cores.texto2)};
+  border: 1px solid ${({ theme, $ativo }) => ($ativo ? theme.cores.azul : theme.cores.borda)};
+
+  &:hover {
+    border-color: ${({ theme }) => theme.cores.azul};
+    color: ${({ theme, $ativo }) => ($ativo ? "#ffffff" : theme.cores.texto)};
+  }
+`;
+
+const BtnAdicionarData = styled.button`
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px dashed ${({ theme }) => theme.cores.azul};
+  background: ${({ theme }) => theme.cores.azul}12;
+  color: ${({ theme }) => theme.cores.azul};
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    background: ${({ theme }) => theme.cores.azul};
+    color: #fff;
+  }
+`;
+
+const SubPainelLista = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 14px;
+  background: ${({ theme }) => theme.cores.superficie2};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+
+  .lista-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    h4 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 800;
+      color: ${({ theme }) => theme.cores.texto};
+    }
+
+    .pill-count {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: ${({ theme }) => theme.cores.azul}18;
+      color: ${({ theme }) => theme.cores.azul};
+    }
+  }
+`;
+
+const ListaDatasScroll = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+`;
+
+const ItemDataCard = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 18px 22px;
-  cursor: pointer;
-  user-select: none;
-  background: ${({ theme, $aberto }) => ($aberto ? theme.cores.destaqueHover : "transparent")};
-  transition: background 0.15s ease;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: ${({ theme }) => theme.cores.card};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
 
-  &:hover {
-    background: ${({ theme }) => theme.cores.destaqueHover};
+  .data-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
   }
 
-  @media (max-width: 600px) {
-    padding: 14px 16px;
+  .data-icone {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: ${({ $tipo }) =>
+      $tipo === "FERIADO"
+        ? "rgba(217, 119, 6, 0.14)"
+        : $tipo === "FERIAS"
+        ? "rgba(14, 165, 233, 0.14)"
+        : $tipo === "ACORDO"
+        ? "rgba(139, 92, 246, 0.16)"
+        : "rgba(47, 129, 247, 0.14)"};
+    color: ${({ $tipo }) =>
+      $tipo === "FERIADO"
+        ? "#d97706"
+        : $tipo === "FERIAS"
+        ? "#0ea5e9"
+        : $tipo === "ACORDO"
+        ? "#8b5cf6"
+        : "#2f81f7"};
+  }
+
+  .data-textos {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+
+    strong {
+      font-size: 13px;
+      font-weight: 700;
+      color: ${({ theme }) => theme.cores.texto};
+    }
+
+    span {
+      font-size: 11.5px;
+      color: ${({ theme }) => theme.cores.texto2};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .btn-del {
+    background: transparent;
+    border: 0;
+    padding: 7px;
+    border-radius: 8px;
+    color: ${({ theme }) => theme.cores.perigo};
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s;
+
+    &:hover {
+      background: rgba(235, 77, 75, 0.12);
+    }
   }
 `;
 
-const ConfigItemLeft = styled.div`
+const VazioDatas = styled.div`
+  padding: 36px 16px;
+  border-radius: 12px;
+  border: 1px dashed ${({ theme }) => theme.cores.borda};
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 16px;
-  min-width: 0;
+  gap: 8px;
+  color: ${({ theme }) => theme.cores.texto2};
+  text-align: center;
+
+  svg { opacity: 0.45; }
+  p { margin: 0; font-size: 12.5px; }
 `;
 
-const ConfigItemRight = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-  margin-left: 12px;
+const AcaoCardsGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
 `;
 
-const PillValorAtual = styled.span`
-  font-size: 11px;
-  font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 999px;
+const CardAcaoConfig = styled.button`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px;
+  border-radius: 14px;
   background: ${({ theme }) => theme.cores.superficie2};
   border: 1px solid ${({ theme }) => theme.cores.borda};
-  color: ${({ theme }) => theme.cores.texto};
-  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
 
-  @media (max-width: 680px) {
-    display: none;
+  .card-icone {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+  }
+
+  strong {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: ${({ theme }) => theme.cores.texto};
+  }
+
+  span {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: ${({ theme }) => theme.cores.texto2};
+  }
+
+  &:hover:not(:disabled) {
+    border-color: ${({ theme }) => theme.cores.azul};
+    transform: translateY(-2px);
+    box-shadow: ${({ theme }) => theme.sombra.suave};
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+`;
+
+const ZonaSessao = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: rgba(235, 77, 75, 0.06);
+  border: 1px solid rgba(235, 77, 75, 0.22);
+
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+
+    strong {
+      font-size: 14px;
+      font-weight: 800;
+      color: #eb4d4b;
+    }
+
+    span {
+      font-size: 12.5px;
+      color: ${({ theme }) => theme.cores.texto2};
+    }
+  }
+`;
+
+const BtnSairSessao = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(235, 77, 75, 0.35);
+  background: rgba(235, 77, 75, 0.12);
+  color: #eb4d4b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+
+  &:hover {
+    background: #eb4d4b;
+    color: #fff;
+    border-color: #eb4d4b;
   }
 `;
 
@@ -2863,49 +3344,21 @@ const IconeBox = styled.div`
   flex-shrink: 0;
 `;
 
-const AccordionTitulos = styled.div`
-  h4 {
-    margin: 0;
-    font-size: 14.5px;
-    font-weight: 700;
-    color: ${({ theme }) => theme.cores.texto};
-  }
-  p {
-    margin: 3px 0 0;
-    font-size: 12px;
-    color: ${({ theme }) => theme.cores.texto2};
-  }
-`;
-
-const AccordionChevron = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: ${({ theme }) => theme.cores.texto2};
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  transform: rotate(${p => p.$aberto ? "180deg" : "0deg"});
-`;
-
-const AccordionBody = styled.div`
-  padding: 24px;
-  border-top: 1px solid ${({ theme }) => theme.cores.borda};
-  background: ${({ theme }) => theme.cores.superficie};
-  color: ${({ theme }) => theme.cores.texto};
-  animation: fadeIn 0.25s ease-out;
-
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-`;
-
 const CardOpcaoRegime = styled.div`
-  padding: 16px;
+  padding: 18px;
   border-radius: 14px;
   cursor: pointer;
   border: 2px solid ${({ theme, $ativo }) => ($ativo ? "var(--cor-primaria, #2f81f7)" : theme.cores.borda)};
   background: ${({ theme, $ativo }) => ($ativo ? (theme.nome === "dark" ? "rgba(47, 129, 247, 0.12)" : "rgba(47, 129, 247, 0.06)") : theme.cores.superficie2)};
   transition: all 0.2s ease;
+
+  .regime-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
 
   strong {
     color: ${({ theme }) => theme.cores.texto};
@@ -2915,18 +3368,19 @@ const CardOpcaoRegime = styled.div`
 
   p {
     margin: 6px 0 0;
-    font-size: 12px;
+    font-size: 12.5px;
     color: ${({ theme }) => theme.cores.texto2};
-    line-height: 1.45;
+    line-height: 1.5;
   }
 
   .badge-ativo {
     font-size: 10px;
     background: var(--cor-primaria, #2f81f7);
     color: #ffffff;
-    padding: 2px 8px;
+    padding: 3px 9px;
     border-radius: 999px;
     font-weight: 800;
+    flex-shrink: 0;
   }
 
   &:hover {

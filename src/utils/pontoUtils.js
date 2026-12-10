@@ -29,7 +29,7 @@ export function formatarDuracao(totalMinutos) {
  * Para um único funcionário e lista de pontos, calcula o resumo diário.
  * Retorna array de { dataKey, data, minutosTrabalhados, minutosEsperados, diferenca, status }
  */
-export function calcularResumoDiario(pontos, jornadas, diasAbonados = [], cargaHorariaSemanal = 44, periodoInicio = null, periodoFim = null, feriados = [], dataCriacao = null) {
+export function calcularResumoDiario(pontos, jornadas, diasAbonados = [], cargaHorariaSemanal = 44, periodoInicio = null, periodoFim = null, feriados = [], dataCriacao = null, acordosPorDia = {}) {
     // Array para mapear o .getDay() do JS para a nossa chave de jornadas
     const mapDias = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
     const carga = Number(cargaHorariaSemanal || 44);
@@ -37,6 +37,24 @@ export function calcularResumoDiario(pontos, jornadas, diasAbonados = [], cargaH
     const extrairEsperadoParaDia = (dataObj) => {
         const key = format(dataObj, "yyyy-MM-dd");
         if (feriados.includes(key)) return 0; // Feriado = esperado 0
+
+        const acordoDia = acordosPorDia && acordosPorDia[key];
+        if (acordoDia && acordoDia.horaEntrada && acordoDia.horaSaida) {
+            const isFDS = dataObj.getDay() === 0 || dataObj.getDay() === 6;
+            // Se for fim de semana em um acordo de múltiplos dias, respeita a folga caso não haja jornada ativa no FDS
+            let trabalhaNoFDS = false;
+            if (isFDS && jornadas && (jornadas.segunda || jornadas.domingo)) {
+                const jFds = jornadas[mapDias[dataObj.getDay()]];
+                trabalhaNoFDS = !!(jFds && jFds.ativo);
+            }
+            if (!isFDS || acordoDia.diaUnico || trabalhaNoFDS) {
+                const iniA = horaParaMin(acordoDia.horaEntrada);
+                const fimA = horaParaMin(acordoDia.horaSaida);
+                if (iniA !== null && fimA !== null) {
+                    return Math.max(0, fimA - iniA);
+                }
+            }
+        }
 
         if (!jornadas) return null; // Sem configuração nenhuma
 
@@ -159,17 +177,22 @@ export function calcularResumoDiario(pontos, jornadas, diasAbonados = [], cargaH
         }
 
         let diferenca = 0;
+        const acordoDoDia = acordosPorDia && acordosPorDia[dataKey] ? acordosPorDia[dataKey] : null;
         if (saida && minutosEsperadosDia !== null) {
             diferenca = minutosTrabalhados - minutosEsperadosDia;
         } else if (!saida && (status === "Falta" || (status === "Sem Saída" && dataKey < hojeKey)) && minutosEsperadosDia > 0) {
-            // REGRA DE DESCONTO AUTOMÁTICO SOLICITADA PELO USUÁRIO:
-            // 44h -> 9h (540 min)
-            // 40h -> 8h (480 min)
-            // 30h -> 5h40min (340 min)
-            if (carga >= 44) diferenca = -540;
-            else if (carga >= 40) diferenca = -480;
-            else if (carga >= 30) diferenca = -340;
-            else diferenca = -minutosEsperadosDia; // Fallback para outras cargas
+            if (acordoDoDia) {
+                diferenca = -minutosEsperadosDia;
+            } else {
+                // REGRA DE DESCONTO AUTOMÁTICO SOLICITADA PELO USUÁRIO:
+                // 44h -> 9h (540 min)
+                // 40h -> 8h (480 min)
+                // 30h -> 5h40min (340 min)
+                if (carga >= 44) diferenca = -540;
+                else if (carga >= 40) diferenca = -480;
+                else if (carga >= 30) diferenca = -340;
+                else diferenca = -minutosEsperadosDia; // Fallback para outras cargas
+            }
         }
 
         return {
@@ -179,6 +202,7 @@ export function calcularResumoDiario(pontos, jornadas, diasAbonados = [], cargaH
             minutosEsperados: minutosEsperadosDia,
             diferenca,
             status,
+            acordo: acordoDoDia,
             ponto_indices: {
                 entrada: entradaMeta,
                 saida: saidaMeta

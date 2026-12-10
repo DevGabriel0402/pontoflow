@@ -146,6 +146,25 @@ export default function HomeColaborador() {
     return null;
   }, [config?.ausencias, empresaConfig?.config?.ausencias, usuario?.uid, perfil?.emFerias]);
 
+  // Verifica se o colaborador possui um ACORDO de horário especial ativo hoje
+  const acordoAtivoHoje = React.useMemo(() => {
+    const listaAusencias = config?.ausencias || empresaConfig?.config?.ausencias || [];
+    const hojeKey = format(new Date(), "yyyy-MM-dd");
+    return (
+      listaAusencias.find(
+        (aus) =>
+          aus?.tipo === "ACORDO" &&
+          (!aus.userId || aus.userId === usuario?.uid) &&
+          aus.dataInicio &&
+          aus.dataFim &&
+          hojeKey >= aus.dataInicio &&
+          hojeKey <= aus.dataFim &&
+          aus.horaEntrada &&
+          aus.horaSaida
+      ) || null
+    );
+  }, [config?.ausencias, empresaConfig?.config?.ausencias, usuario?.uid]);
+
   // Identifica dias anteriores em que o colaborador bateu a entrada mas não registrou saída
   const diasSemSaida = React.useMemo(() => {
     if (!dias || dias.length === 0) return [];
@@ -269,6 +288,14 @@ export default function HomeColaborador() {
 
   // ✅ Cálculo da meta diária esperada de trabalho (em minutos)
   const metaMinutosHoje = React.useMemo(() => {
+    if (acordoAtivoHoje?.horaEntrada && acordoAtivoHoje?.horaSaida) {
+      const iniA = horaParaMin(acordoAtivoHoje.horaEntrada);
+      const fimA = horaParaMin(acordoAtivoHoje.horaSaida);
+      if (iniA !== null && fimA !== null && fimA > iniA) {
+        return fimA - iniA;
+      }
+    }
+
     const mapDias = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
     const diaSemana = mapDias[(agora || new Date()).getDay()];
     const jornadaDia = perfil?.jornadas?.[diaSemana] || perfil?.jornada;
@@ -286,7 +313,7 @@ export default function HomeColaborador() {
     if (cargaSemanal >= 40) return 480; // 8 horas (480min)
     if (cargaSemanal >= 30) return 360; // 6 horas (360min)
     return 540;
-  }, [perfil, empresaConfig, agora]);
+  }, [acordoAtivoHoje, perfil, empresaConfig, agora]);
 
   // ✅ Monitor em tempo real: tempo trabalhado, quanto falta para o expediente e horas extras
   const statusExpediente = React.useMemo(() => {
@@ -552,12 +579,12 @@ export default function HomeColaborador() {
 
           <BotaoTema compacto={true} />
 
-          <BotaoTopo onClick={() => setModalTrocaSenhaAberto(true)} title="Trocar Senha">
-            <GoPasskeyFill size={18} />
+          <BotaoTopo onClick={() => setModalTrocaSenhaAberto(true)} title="Trocar Senha" aria-label="Trocar senha">
+            <GoPasskeyFill size={18} aria-hidden="true" />
           </BotaoTopo>
 
-          <BotaoTopo onClick={logout} title="Sair">
-            <FiLogOut size={18} />
+          <BotaoTopo onClick={logout} title="Sair" aria-label="Sair da conta">
+            <FiLogOut size={18} aria-hidden="true" />
           </BotaoTopo>
         </AcoesTopo>
       </Topo>
@@ -573,6 +600,13 @@ export default function HomeColaborador() {
             <BadgeMeta>
               <FiClock size={14} />
               <span>Carga: {empresaConfig?.config?.regras?.cargaHorariaSemanal}h</span>
+            </BadgeMeta>
+          )}
+
+          {acordoAtivoHoje && (
+            <BadgeMeta style={{ background: "rgba(139, 92, 246, 0.14)", borderColor: "rgba(139, 92, 246, 0.35)", color: "#8b5cf6" }}>
+              <FiCalendar size={14} aria-hidden="true" />
+              <span>Acordo: {acordoAtivoHoje.horaEntrada} às {acordoAtivoHoje.horaSaida}</span>
             </BadgeMeta>
           )}
         </BadgesWrapper>
@@ -630,13 +664,13 @@ export default function HomeColaborador() {
             </FeriasIconeSol>
 
             <FeriasTitulo>
-              Boas Férias, {perfil?.nome?.split(" ")[0] || "Colaborador"}! 🌴
+              Boas Férias, {perfil?.nome?.split(" ")[0] || "Colaborador"}!
             </FeriasTitulo>
 
             <FeriasMensagem>
               Aproveite muito seus dias de descanso para recarregar as energias!
               Seu registro de ponto está dispensado durante todo este período.
-              Desejamos excelentes férias e nos vemos na volta! ☀️
+              Desejamos excelentes férias e nos vemos na volta!
             </FeriasMensagem>
 
             {feriasAtiva.motivo && (
@@ -648,7 +682,7 @@ export default function HomeColaborador() {
                 <>
                   <FeriasInfoItem>
                     <span className="label">
-                      <FiCalendar size={12} /> Período de Férias
+                      <FiCalendar size={12} aria-hidden="true" /> Período de Férias
                     </span>
                     <strong>
                       {feriasAtiva.inicioFormatado} até {feriasAtiva.fimFormatado}
@@ -656,7 +690,9 @@ export default function HomeColaborador() {
                   </FeriasInfoItem>
 
                   <FeriasInfoItem>
-                    <span className="label">✨ Descanso</span>
+                    <span className="label">
+                      <FiSun size={12} aria-hidden="true" /> Descanso
+                    </span>
                     <strong>
                       {feriasAtiva.diasRestantes === 1
                         ? "Último dia de férias!"
@@ -666,7 +702,9 @@ export default function HomeColaborador() {
                 </>
               ) : (
                 <FeriasInfoItem>
-                  <span className="label">✨ Status do Ponto</span>
+                  <span className="label">
+                    <FiCheckCircle size={12} aria-hidden="true" /> Status do Ponto
+                  </span>
                   <strong>Férias em andamento — Ponto dispensado</strong>
                 </FeriasInfoItem>
               )}
@@ -674,7 +712,7 @@ export default function HomeColaborador() {
           </CardFerias>
         ) : (
           <>
-        <Status>
+        <Status role="status" aria-live="polite">
           <PontoStatus $ok={validacao.ok === true} $bad={validacao.ok === false} />
           <span>{carregandoGeo ? "Obtendo GPS..." : statusTexto}</span>
         </Status>
@@ -883,8 +921,8 @@ export default function HomeColaborador() {
                   <Indicator $ok={p.dentroDoRaio}>
                     {p.dentroDoRaio ? <FiMapPin size={12} /> : <FiAlertTriangle size={12} />}
                   </Indicator>
-                  <BtnMapa onClick={() => setPontoParaMapa(p)}>
-                    <FiMap size={14} />
+                  <BtnMapa onClick={() => setPontoParaMapa(p)} aria-label="Ver localização do registro no mapa" title="Ver localização no mapa">
+                    <FiMap size={14} aria-hidden="true" />
                   </BtnMapa>
                 </ItemAcoes>
               </ItemHistorico>

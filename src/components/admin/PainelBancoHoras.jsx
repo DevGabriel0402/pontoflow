@@ -219,7 +219,8 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
             }
           });
 
-        // Injetar Ausências/Férias/Recessos configurados na empresa
+        // Injetar Ausências/Férias/Recessos e Acordos de Horário configurados na empresa
+        const acordosFunc = {};
         (config?.ausencias || []).forEach(aus => {
           if (aus.userId === f.id || !aus.userId) {
             try {
@@ -227,7 +228,16 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
               const f_end = new Date(`${aus.dataFim}T12:00:00`);
               while (d <= f_end) {
                 const key = format(d, "yyyy-MM-dd");
-                abonosFunc[key] = aus.motivo || (aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.tipo === "FERIADO" ? "Feriado" : "Abonado")));
+                if (aus.tipo === "ACORDO") {
+                  acordosFunc[key] = {
+                    horaEntrada: aus.horaEntrada,
+                    horaSaida: aus.horaSaida,
+                    motivo: aus.motivo || "",
+                    diaUnico: aus.dataInicio === aus.dataFim
+                  };
+                } else {
+                  abonosFunc[key] = aus.motivo || (aus.tipo === "FERIAS" ? "Férias" : (aus.tipo === "RECESSO" ? "Recesso" : (aus.tipo === "FERIADO" ? "Feriado" : "Abonado")));
+                }
                 d.setDate(d.getDate() + 1);
               }
             } catch (e) { console.error("Erro ao processar ausência no BH:", e); }
@@ -247,7 +257,8 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
           periodoInicioGeral,
           periodoFimGeral,
           feriados,
-          dataCriacao
+          dataCriacao,
+          acordosFunc
         );
 
         // 30 dias corridos (rolling) para o detalhamento
@@ -265,7 +276,8 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
           periodoInicioMes,
           periodoFimMes,
           feriados,
-          dataCriacao
+          dataCriacao,
+          acordosFunc
         ).sort((a, b) => b.data - a.data);
 
         // Totais Acumulados (Saldo Histórico)

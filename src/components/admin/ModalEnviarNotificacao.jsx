@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import styled from "styled-components";
-import { FiX, FiSend, FiBell, FiAlertTriangle, FiClock, FiFileText, FiUser, FiUsers } from "react-icons/fi";
+import { FiX, FiSend, FiBell, FiAlertTriangle, FiClock, FiFileText, FiUser, FiUsers, FiAward, FiCalendar, FiCheckSquare, FiZap } from "react-icons/fi";
 import { db } from "../../services/firebase";
 import { collection, addDoc, doc, writeBatch, serverTimestamp } from "firebase/firestore";
 import { toast } from "react-hot-toast";
@@ -10,6 +10,69 @@ const TIPOS_MENSAGEM = [
   { id: "LEMBRETE", label: "Lembrete de Ponto", icon: <FiClock size={14} />, cor: "#f1c40f" },
   { id: "URGENTE", label: "Aviso Urgente", icon: <FiAlertTriangle size={14} />, cor: "#e74c3c" },
   { id: "RH", label: "RH / Documentos", icon: <FiFileText size={14} />, cor: "#9b59b6" }
+];
+
+const MODELOS_PREDEFINIDOS = [
+  {
+    id: "bonificacao",
+    label: "Crédito de Horas (Bonificação)",
+    icon: <FiAward size={13} />,
+    cor: "#2ecc71",
+    tipoAlerta: "COMUNICADO",
+    titulo: "Crédito de Horas (Bonificação)",
+    mensagem: (saudacao) =>
+      `${saudacao} Informamos que foi lançado um crédito de horas (bonificação) no seu Banco de Horas em reconhecimento à sua dedicação e colaboração. Você já pode consultar o saldo atualizado diretamente no aplicativo.`
+  },
+  {
+    id: "folha_ponto",
+    label: "Assinatura de Folha",
+    icon: <FiFileText size={13} />,
+    cor: "#9b59b6",
+    tipoAlerta: "RH",
+    titulo: "Assinatura da Folha de Ponto",
+    mensagem: (saudacao) =>
+      `${saudacao} A folha de ponto do período já está disponível para conferência e assinatura. Por favor, compareça ao setor administrativo/RH para regularizar.`
+  },
+  {
+    id: "lembrete_ponto",
+    label: "Lembrete de Batida",
+    icon: <FiClock size={13} />,
+    cor: "#f1c40f",
+    tipoAlerta: "LEMBRETE",
+    titulo: "Lembrete: Registro de Ponto Diário",
+    mensagem: (saudacao) =>
+      `${saudacao} Lembramos da importância de registrar corretamente a Entrada e a Saída todos os dias no aplicativo. Caso tenha esquecido alguma batida, envie a justificativa pelo app.`
+  },
+  {
+    id: "pendencia_justificativa",
+    label: "Regularizar Justificativas",
+    icon: <FiAlertTriangle size={13} />,
+    cor: "#e74c3c",
+    tipoAlerta: "URGENTE",
+    titulo: "Pendência de Justificativas no Ponto",
+    mensagem: (saudacao) =>
+      `${saudacao} Constam dias pendentes sem justificativa no seu espelho de ponto. Por favor, acesse a aba Histórico no aplicativo e regularize suas justificativas o quanto antes.`
+  },
+  {
+    id: "reuniao",
+    label: "Reunião / Formação",
+    icon: <FiCalendar size={13} />,
+    cor: "#2f81f7",
+    tipoAlerta: "COMUNICADO",
+    titulo: "Convocação para Reunião / Formação",
+    mensagem: (saudacao) =>
+      `${saudacao} Informamos que teremos uma reunião/formação importante em breve. Fique atento(a) ao horário e local definidos pela gestão e confirme sua presença.`
+  },
+  {
+    id: "documento_rh",
+    label: "Solicitar Documento / Atestado",
+    icon: <FiCheckSquare size={13} />,
+    cor: "#0ea5e9",
+    tipoAlerta: "RH",
+    titulo: "Solicitação de Documento / Comprovante",
+    mensagem: (saudacao) =>
+      `${saudacao} Solicitamos que entregue ou encaminhe o comprovante/atestado pendente ao setor administrativo/RH para que possamos concluir o abono no seu registro.`
+  }
 ];
 
 export default function ModalEnviarNotificacao({
@@ -23,8 +86,26 @@ export default function ModalEnviarNotificacao({
   const [titulo, setTitulo] = useState("");
   const [mensagem, setMensagem] = useState("");
   const [tipoAlerta, setTipoAlerta] = useState("COMUNICADO");
+  const [modeloAtivo, setModeloAtivo] = useState(null);
   const [abrirComoModal, setAbrirComoModal] = useState(true);
   const [enviando, setEnviando] = useState(false);
+
+  const aplicarModelo = (modelo) => {
+    const primeiroNome = !todosFuncionarios && funcionario?.nome
+      ? funcionario.nome.trim().split(" ")[0]
+      : "";
+    const saudacao = primeiroNome ? `Olá, ${primeiroNome}!` : "Olá!";
+    setModeloAtivo(modelo.id);
+    setTipoAlerta(modelo.tipoAlerta);
+    setTitulo(modelo.titulo);
+    setMensagem(modelo.mensagem(saudacao));
+  };
+
+  const limparModelo = () => {
+    setModeloAtivo(null);
+    setTitulo("");
+    setMensagem("");
+  };
 
   const listaDestinatarios = useMemo(() => {
     if (todosFuncionarios) {
@@ -128,6 +209,7 @@ export default function ModalEnviarNotificacao({
 
       setTitulo("");
       setMensagem("");
+      setModeloAtivo(null);
       onFechar();
     } catch (err) {
       console.error("Erro ao enviar notificação:", err);
@@ -173,6 +255,34 @@ export default function ModalEnviarNotificacao({
                 <span className="email">{textoEmail}</span>
               </div>
             </CardDestinatario>
+
+            <InputGroup>
+              <ModelosHeader>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <FiZap size={13} color="#2f81f7" aria-hidden="true" />
+                  Mensagens Predefinidas (1 clique)
+                </label>
+                {(titulo || mensagem) && (
+                  <BtnLimparModelo type="button" onClick={limparModelo}>
+                    Limpar
+                  </BtnLimparModelo>
+                )}
+              </ModelosHeader>
+              <GradeModelos>
+                {MODELOS_PREDEFINIDOS.map((m) => (
+                  <ModeloChip
+                    key={m.id}
+                    type="button"
+                    $ativo={modeloAtivo === m.id}
+                    $cor={m.cor}
+                    onClick={() => aplicarModelo(m)}
+                  >
+                    {m.icon}
+                    <span>{m.label}</span>
+                  </ModeloChip>
+                ))}
+              </GradeModelos>
+            </InputGroup>
 
             <InputGroup>
               <label>Tipo de Mensagem</label>
@@ -343,10 +453,65 @@ const Formulario = styled.form`
 `;
 
 const Corpo = styled.div`
-  padding: 22px 24px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+  max-height: calc(90vh - 150px);
+  overflow-y: auto;
+`;
+
+const ModelosHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+`;
+
+const BtnLimparModelo = styled.button`
+  background: transparent;
+  border: 0;
+  color: ${({ theme }) => theme.cores.texto2};
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color 0.15s, background 0.15s;
+
+  &:hover {
+    color: ${({ theme }) => theme.cores.texto};
+    background: ${({ theme }) => theme.cores.destaqueHover};
+  }
+`;
+
+const GradeModelos = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+`;
+
+const ModeloChip = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background: ${({ theme, $ativo, $cor }) =>
+    $ativo ? `${$cor}20` : theme.cores.superficie2};
+  border: 1px solid ${({ theme, $ativo, $cor }) =>
+    $ativo ? $cor : theme.cores.borda};
+  color: ${({ theme, $ativo, $cor }) =>
+    $ativo ? $cor : theme.cores.texto2};
+
+  &:hover {
+    border-color: ${({ $cor }) => $cor};
+    color: ${({ $cor }) => $cor};
+  }
 `;
 
 const CardDestinatario = styled.div`

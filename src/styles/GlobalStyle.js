@@ -19,9 +19,15 @@ const GlobalStyle = createGlobalStyle`
     --cor-sucesso: ${({ theme }) => theme.cores.sucesso};
     --cor-alerta: ${({ theme }) => theme.cores.alerta};
     --cor-perigo: ${({ theme }) => theme.cores.perigo};
+    --cor-foco-anel: ${({ theme }) => theme.cores.focoAnel};
   }
 
   * { box-sizing: border-box; }
+
+  html {
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+  }
 
   html, body { 
     height: 100%; 
@@ -34,6 +40,10 @@ const GlobalStyle = createGlobalStyle`
 
   body {
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     background: ${({ theme }) => theme.cores.fundo};
     color: ${({ theme }) => theme.cores.texto};
   }
@@ -41,6 +51,18 @@ const GlobalStyle = createGlobalStyle`
   button, a { 
     font-family: inherit; 
     cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  /* Acessibilidade (SKILL.md §1): Focus ring visível para navegação por teclado */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.cores.azul};
+    outline-offset: 2px;
   }
 
   a { 
@@ -82,6 +104,16 @@ const GlobalStyle = createGlobalStyle`
   input[type="datetime-local"]::-webkit-calendar-picker-indicator {
     filter: ${({ theme }) => theme.nome === "dark" ? "invert(1)" : "none"};
     cursor: pointer;
+  }
+
+  /* Acessibilidade (SKILL.md §7): Respeita preferência de movimento reduzido */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 `;
 
