@@ -5,6 +5,8 @@ import { collection, addDoc, serverTimestamp, doc, updateDoc } from "firebase/fi
 import { db } from "../../services/firebase";
 import { useAuth } from "../../contexts/AuthContexto";
 import { useConfig } from "../../contexts/ConfigContexto";
+import { useSaldoBancoHoras } from "../../hooks/useSaldoBancoHoras";
+import { formatarDuracao, formatarSaldo, horaParaMin } from "../../utils/pontoUtils";
 import SeletorAcordeao from "../SeletorAcordeao";
 import { toast } from "react-hot-toast";
 import { format } from "date-fns";
@@ -13,6 +15,7 @@ const TIPOS = [
     { value: "ENTRADA", label: "Entrada" },
     { value: "SAIDA", label: "Saída" },
     { value: "ABONO_FALTA", label: "Abono de Falta (Dia Inteiro)" },
+    { value: "FOLGA_COMPENSATORIA", label: "Folga Compensatória" },
 ];
 
 export const MOTIVOS_JUSTIFICATIVA = [
@@ -38,32 +41,73 @@ export const MOTIVOS_JUSTIFICATIVA = [
 export default function ModalJustificativa({ aberto, onFechar, editandoObj = null }) {
     const { usuario, perfil } = useAuth();
     const { config } = useConfig();
+    const { saldoMinutos, saldoDias } = useSaldoBancoHoras(usuario?.uid, perfil);
+    const permitirFolgaCompensatoria = config?.regras?.permitirFolgaCompensatoria !== false;
 
     const tiposFiltrados = React.useMemo(() => {
         const ativos = config?.regras?.pontosAtivos || ['entrada', 'saida'];
         return TIPOS.filter(t => {
+            if (t.value === "FOLGA_COMPENSATORIA") return permitirFolgaCompensatoria;
             if (t.value === "ABONO_FALTA") return true;
             if (t.value === "ENTRADA") return ativos.includes('entrada');
             if (t.value === "SAIDA") return ativos.includes('saida');
             if (t.value === "INICIO_INTERVALO" || t.value === "FIM_INTERVALO") return false;
             return true;
         });
-    }, [config?.regras?.pontosAtivos]);
+    }, [config?.regras?.pontosAtivos, permitirFolgaCompensatoria]);
+
+    const motivosFiltrados = React.useMemo(() => {
+        if (permitirFolgaCompensatoria) return MOTIVOS_JUSTIFICATIVA;
+        return MOTIVOS_JUSTIFICATIVA.filter(m => m.value !== "FOLGA_COMPENSATORIA");
+    }, [permitirFolgaCompensatoria]);
 
     const [tipo, setTipo] = React.useState("ENTRADA");
     const [motivo, setMotivo] = React.useState("ESQUECI_PONTO");
     const [dataHora, setDataHora] = React.useState("");
+    const [horasFolga, setHorasFolga] = React.useState("");
+    const [minutosFolgaCampo, setMinutosFolgaCampo] = React.useState("00");
     const [texto, setTexto] = React.useState("");
     const [enviando, setEnviando] = React.useState(false);
+
+    // Calcula minutos de um dia de jornada do colaborador (para o botão rápido "Dia Inteiro")
+    const jornadaDiaMinutos = React.useMemo(() => {
+        if (perfil?.jornadas?.segunda?.ativo && perfil.jornadas.segunda.entrada && perfil.jornadas.segunda.saida) {
+            const ini = horaParaMin(perfil.jornadas.segunda.entrada);
+            const fim = horaParaMin(perfil.jornadas.segunda.saida);
+            if (ini !== null && fim !== null && fim > ini) return fim - ini;
+        }
+        if (perfil?.jornada?.entrada && perfil?.jornada?.saida) {
+            const ini = horaParaMin(perfil.jornada.entrada);
+            const fim = horaParaMin(perfil.jornada.saida);
+            if (ini !== null && fim !== null && fim > ini) return fim - ini;
+        }
+        const carga = Number(perfil?.cargaHorariaSemanal || 44);
+        if (carga >= 44) return 540;
+        if (carga >= 40) return 480;
+        if (carga >= 30) return 340;
+        return 480;
+    }, [perfil]);
+
+    const ehModoFolga = tipo === "FOLGA_COMPENSATORIA" || motivo === "FOLGA_COMPENSATORIA";
+    const saldoDisponivel = Math.max(0, Math.floor(saldoMinutos || 0));
+    const minutosSolicitadosFolga = (parseInt(horasFolga, 10) || 0) * 60 + (parseInt(minutosFolgaCampo, 10) || 0);
+    const semSaldoParaFolga = saldoDisponivel <= 0;
+    const excedeuLimiteSaldo = ehModoFolga && !semSaldoParaFolga && minutosSolicitadosFolga > saldoDisponivel;
 
     // Pre-fill datetime with now when modal opens
     React.useEffect(() => {
         if (aberto) {
             if (editandoObj) {
-                setTipo(editandoObj.tipo || "ENTRADA");
-                setDataHora(editandoObj.dataHoraSolicitada || "");
+                const isFolga = editandoObj.tipo === "FOLGA_COMPENSATORIA" || editandoObj.motivo === "FOLGA_COMPENSATORIA";
+                setTipo(isFolga ? "FOLGA_COMPENSATORIA" : (editandoObj.tipo || "ENTRADA"));
+                setDataHora(editandoObj.dataHoraSolicitada || format(new Date(), "yyyy-MM-dd'T'HH:mm"));
                 setTexto(editandoObj.justificativa || "");
-                setMotivo(editandoObj.motivo || "ESQUECI_PONTO");
+                setMotivo(isFolga ? "FOLGA_COMPENSATORIA" : (editandoObj.motivo || "ESQUECI_PONTO"));
+                const minInicial = typeof editandoObj.minutosFolga === "number"
+                    ? editandoObj.minutosFolga
+                    : Math.min(jornadaDiaMinutos, Math.max(0, Math.floor(saldoMinutos || 0)));
+                setHorasFolga(String(Math.floor(minInicial / 60)));
+                setMinutosFolgaCampo(String(minInicial % 60).padStart(2, "0"));
             } else {
                 const now = new Date();
                 now.setSeconds(0, 0);
@@ -71,34 +115,62 @@ export default function ModalJustificativa({ aberto, onFechar, editandoObj = nul
                 setTexto("");
                 setTipo("ENTRADA");
                 setMotivo("ESQUECI_PONTO");
+                const minPadrao = Math.min(jornadaDiaMinutos, Math.max(0, Math.floor(saldoMinutos || 0)));
+                setHorasFolga(String(Math.floor(minPadrao / 60)));
+                setMinutosFolgaCampo(String(minPadrao % 60).padStart(2, "0"));
             }
         }
-    }, [aberto, editandoObj]);
+    }, [aberto, editandoObj, jornadaDiaMinutos, saldoMinutos]);
 
     const handleEnviar = async () => {
         if (!texto.trim() || texto.trim().length < 10) {
             toast.error("Descreva o motivo com pelo menos 10 caracteres.");
             return;
         }
-        if (tipo !== "ABONO_FALTA" && !dataHora) {
+        if (ehModoFolga) {
+            if (!permitirFolgaCompensatoria) {
+                toast.error("A solicitação de folga compensatória está desativada nas configurações da empresa.");
+                return;
+            }
+            if (semSaldoParaFolga) {
+                toast.error("Saldo insuficiente no Banco de Horas para solicitar folga compensatória.");
+                return;
+            }
+            if (!dataHora) {
+                toast.error("Informe a data da folga compensatória.");
+                return;
+            }
+            if (minutosSolicitadosFolga <= 0) {
+                toast.error("Informe a quantidade de horas/minutos para a folga compensatória.");
+                return;
+            }
+            if (minutosSolicitadosFolga > saldoDisponivel) {
+                toast.error(`Você pode solicitar no máximo ${formatarDuracao(saldoDisponivel)} (seu saldo disponível).`);
+                return;
+            }
+        } else if (tipo !== "ABONO_FALTA" && !dataHora) {
             toast.error("Informe a data e horário do ponto esquecido.");
             return;
-        }
-        if (tipo === "ABONO_FALTA" && !dataHora) {
+        } else if (tipo === "ABONO_FALTA" && !dataHora) {
             toast.error("Informe a data da falta a ser abonada.");
             return;
         }
 
         setEnviando(true);
         try {
+            const dataSolicitadaFinal = ehModoFolga && dataHora.length === 10
+                ? `${dataHora}T12:00`
+                : dataHora;
+
             const payload = {
                 userId: usuario.uid,
                 userName: perfil?.nome || usuario.email,
                 companyId: perfil?.companyId || null,
-                tipo,
-                dataHoraSolicitada: dataHora,
+                tipo: ehModoFolga ? "ABONO_FALTA" : tipo,
+                dataHoraSolicitada: dataSolicitadaFinal,
                 justificativa: texto.trim(),
-                motivo: motivo,
+                motivo: ehModoFolga ? "FOLGA_COMPENSATORIA" : motivo,
+                ...(ehModoFolga ? { minutosFolga: minutosSolicitadosFolga } : {}),
                 status: "pendente",
                 criadoEm: (editandoObj && editandoObj.criadoEm) ? editandoObj.criadoEm : serverTimestamp(),
                 editadoEm: (editandoObj && editandoObj.id) ? serverTimestamp() : null,
@@ -109,10 +181,14 @@ export default function ModalJustificativa({ aberto, onFechar, editandoObj = nul
 
             if (editandoObj && editandoObj.id) {
                 await updateDoc(doc(db, "justificativas", editandoObj.id), payload);
-                toast.success("Justificativa atualizada com sucesso!");
+                toast.success("Solicitação atualizada com sucesso!");
             } else {
                 await addDoc(collection(db, "justificativas"), payload);
-                toast.success("Justificativa enviada! Aguarde a aprovação do administrador.");
+                toast.success(
+                    ehModoFolga
+                        ? "Solicitação de Folga Compensatória enviada! Aguarde a aprovação do administrador."
+                        : "Justificativa enviada! Aguarde a aprovação do administrador."
+                );
             }
             onFechar();
         } catch (e) {
@@ -131,58 +207,163 @@ export default function ModalJustificativa({ aberto, onFechar, editandoObj = nul
                 <Header>
                     <Titulo>
                         <FiClock size={18} />
-                        {editandoObj ? "Editar Justificativa" : "Justificar Ponto Esquecido"}
+                        {editandoObj && editandoObj.id
+                            ? "Editar Solicitação"
+                            : ehModoFolga
+                                ? "Solicitar Folga Compensatória"
+                                : "Justificar Ponto Esquecido"}
                     </Titulo>
                     <BtnFechar onClick={onFechar}><FiX size={20} /></BtnFechar>
                 </Header>
 
                 <Corpo>
-                    <Label>Tipo de ponto esquecido</Label>
+                    <Label>Tipo de solicitação</Label>
                     <ChipsRow>
                         {tiposFiltrados.map(t => (
                             <Chip
                                 key={t.value}
                                 $ativo={tipo === t.value}
-                                onClick={() => setTipo(t.value)}
+                                onClick={() => {
+                                    setTipo(t.value);
+                                    if (t.value === "FOLGA_COMPENSATORIA") {
+                                        setMotivo("FOLGA_COMPENSATORIA");
+                                    } else if (motivo === "FOLGA_COMPENSATORIA") {
+                                        setMotivo("ESQUECI_PONTO");
+                                    }
+                                }}
                             >
                                 {t.label}
                             </Chip>
                         ))}
                     </ChipsRow>
 
-                    <Label style={{ marginTop: 20 }}>
-                        {tipo === "ABONO_FALTA"
-                            ? (motivo === "FOLGA_COMPENSATORIA" ? "Data da folga compensatória" : "Data da falta (o horário será ignorado)")
-                            : "Data e horário do ponto"}
-                    </Label>
-                    <Input
-                        type="datetime-local"
-                        value={dataHora}
-                        onChange={e => setDataHora(e.target.value)}
-                        max={motivo === "FOLGA_COMPENSATORIA" ? undefined : format(new Date(), "yyyy-MM-dd'T'HH:mm")}
-                    />
+                    {ehModoFolga ? (
+                        <>
+                            <ResumoSaldoBox $positivo={!semSaldoParaFolga}>
+                                <div>
+                                    <span className="label">Seu saldo disponível no Banco de Horas</span>
+                                    <strong>
+                                        {formatarSaldo(saldoMinutos || 0)}
+                                        {!semSaldoParaFolga ? ` (${Math.max(0, saldoDias || 0).toFixed(1)}d)` : ""}
+                                    </strong>
+                                </div>
+                                {!semSaldoParaFolga && (
+                                    <span className="pill-limite">Limite máx: {formatarDuracao(saldoDisponivel)}</span>
+                                )}
+                            </ResumoSaldoBox>
 
-                    <Label style={{ marginTop: 20 }}>Motivo / Justificativa</Label>
-                    <SeletorAcordeao
-                        opcoes={MOTIVOS_JUSTIFICATIVA}
-                        value={motivo}
-                        onChange={(novoMotivo) => {
-                            setMotivo(novoMotivo);
-                            if (novoMotivo === "FOLGA_COMPENSATORIA") {
-                                setTipo("ABONO_FALTA");
-                            }
-                        }}
-                    />
+                            {semSaldoParaFolga ? (
+                                <AvisoErroSaldo>
+                                    Você não possui saldo positivo de horas extras no momento ({formatarSaldo(saldoMinutos || 0)}).
+                                    Não é possível solicitar folga compensatória com saldo negativo ou zerado.
+                                </AvisoErroSaldo>
+                            ) : (
+                                <>
+                                    <Label style={{ marginTop: 18 }}>Data da Folga Compensatória</Label>
+                                    <Input
+                                        type="date"
+                                        value={dataHora ? dataHora.substring(0, 10) : ""}
+                                        onChange={e => setDataHora(e.target.value ? `${e.target.value}T12:00` : "")}
+                                    />
 
-                    {motivo === "FOLGA_COMPENSATORIA" && (
-                        <AvisoDebito>
-                            Ao ser aprovada, esta <strong>Folga compensatória</strong> justificará o dia no espelho de ponto e <strong>debitará as horas de trabalho do dia</strong> do seu Banco de Horas.
-                        </AvisoDebito>
+                                    <Label style={{ marginTop: 18 }}>Horas a compensar (máximo {formatarDuracao(saldoDisponivel)})</Label>
+                                    <GradeHorasExtras>
+                                        <div>
+                                            <SubLabelInput>Horas</SubLabelInput>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                max={Math.floor(saldoDisponivel / 60)}
+                                                placeholder="0"
+                                                value={horasFolga}
+                                                onChange={e => setHorasFolga(e.target.value)}
+                                            />
+                                        </div>
+                                        <div>
+                                            <SubLabelInput>Minutos</SubLabelInput>
+                                            <Input
+                                                type="number"
+                                                min="0"
+                                                max="59"
+                                                placeholder="00"
+                                                value={minutosFolgaCampo}
+                                                onChange={e => setMinutosFolgaCampo(e.target.value)}
+                                            />
+                                        </div>
+                                    </GradeHorasExtras>
+
+                                    <AtalhosSaldoRow>
+                                        {saldoDisponivel >= jornadaDiaMinutos && (
+                                            <BtnAtalhoSaldo
+                                                type="button"
+                                                onClick={() => {
+                                                    setHorasFolga(String(Math.floor(jornadaDiaMinutos / 60)));
+                                                    setMinutosFolgaCampo(String(jornadaDiaMinutos % 60).padStart(2, "0"));
+                                                }}
+                                            >
+                                                1 Dia Inteiro ({formatarDuracao(jornadaDiaMinutos)})
+                                            </BtnAtalhoSaldo>
+                                        )}
+                                        <BtnAtalhoSaldo
+                                            type="button"
+                                            onClick={() => {
+                                                setHorasFolga(String(Math.floor(saldoDisponivel / 60)));
+                                                setMinutosFolgaCampo(String(saldoDisponivel % 60).padStart(2, "0"));
+                                            }}
+                                        >
+                                            Usar todo saldo ({formatarDuracao(saldoDisponivel)})
+                                        </BtnAtalhoSaldo>
+                                    </AtalhosSaldoRow>
+
+                                    {excedeuLimiteSaldo ? (
+                                        <AvisoErroSaldo>
+                                            O tempo informado ({formatarDuracao(minutosSolicitadosFolga)}) excede seu saldo disponível de <strong>{formatarDuracao(saldoDisponivel)}</strong>. Reduza para dentro do seu limite.
+                                        </AvisoErroSaldo>
+                                    ) : (
+                                        <AvisoDebito>
+                                            Ao ser aprovada, esta <strong>Folga compensatória</strong> justificará o dia no espelho de ponto e <strong>debitará {formatarDuracao(minutosSolicitadosFolga)}</strong> do seu Banco de Horas.
+                                        </AvisoDebito>
+                                    )}
+                                </>
+                            )}
+                        </>
+                    ) : (
+                        <>
+                            <Label style={{ marginTop: 20 }}>
+                                {tipo === "ABONO_FALTA"
+                                    ? "Data da falta (o horário será ignorado)"
+                                    : "Data e horário do ponto"}
+                            </Label>
+                            <Input
+                                type="datetime-local"
+                                value={dataHora}
+                                onChange={e => setDataHora(e.target.value)}
+                                max={format(new Date(), "yyyy-MM-dd'T'HH:mm")}
+                            />
+
+                            <Label style={{ marginTop: 20 }}>Motivo / Justificativa</Label>
+                            <SeletorAcordeao
+                                opcoes={motivosFiltrados}
+                                value={motivo}
+                                onChange={(novoMotivo) => {
+                                    setMotivo(novoMotivo);
+                                    if (novoMotivo === "FOLGA_COMPENSATORIA") {
+                                        setTipo("FOLGA_COMPENSATORIA");
+                                    }
+                                }}
+                            />
+                        </>
                     )}
 
-                    <Label style={{ marginTop: 20 }}>Observações Adicionais (Opcional)</Label>
+                    <Label style={{ marginTop: 20 }}>
+                        {ehModoFolga ? "Observações sobre a folga (Obrigatório)" : "Observações Adicionais"}
+                    </Label>
                     <Textarea
-                        placeholder="Descreva mais detalhes se necessário..."
+                        placeholder={
+                            ehModoFolga
+                                ? "Descreva o motivo ou detalhes da sua folga compensatória..."
+                                : "Descreva mais detalhes se necessário..."
+                        }
                         value={texto}
                         onChange={e => setTexto(e.target.value)}
                         maxLength={400}
@@ -190,9 +371,19 @@ export default function ModalJustificativa({ aberto, onFechar, editandoObj = nul
                     />
                     <Contador $aviso={texto.length > 350}>{texto.length}/400</Contador>
 
-                    <BtnEnviar onClick={handleEnviar} disabled={enviando} style={{ marginTop: 20 }}>
+                    <BtnEnviar
+                        onClick={handleEnviar}
+                        disabled={enviando || (ehModoFolga && (semSaldoParaFolga || excedeuLimiteSaldo || minutosSolicitadosFolga <= 0))}
+                        style={{ marginTop: 20 }}
+                    >
                         <FiSend size={16} />
-                        {enviando ? "Enviando..." : editandoObj ? "Atualizar Justificativa" : "Enviar Justificativa"}
+                        {enviando
+                            ? "Enviando..."
+                            : (editandoObj && editandoObj.id)
+                                ? "Atualizar Solicitação"
+                                : ehModoFolga
+                                    ? "Solicitar Folga Compensatória"
+                                    : "Enviar Justificativa"}
                     </BtnEnviar>
                 </Corpo>
             </Modal>
@@ -408,6 +599,114 @@ const AvisoDebito = styled.div`
     strong {
         color: #e67e22;
     }
+`;
+
+const AvisoCredito = styled.div`
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(46, 204, 113, 0.12);
+    border: 1px solid rgba(46, 204, 113, 0.35);
+    color: ${({ theme }) => theme.cores.texto};
+    font-size: 12.5px;
+    line-height: 1.5;
+
+    strong {
+        color: #2ecc71;
+    }
+`;
+
+const ResumoSaldoBox = styled.div`
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: ${({ $positivo }) => $positivo ? "rgba(46, 204, 113, 0.1)" : "rgba(231, 76, 60, 0.1)"};
+    border: 1px solid ${({ $positivo }) => $positivo ? "rgba(46, 204, 113, 0.3)" : "rgba(231, 76, 60, 0.3)"};
+
+    div {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .label {
+        font-size: 11px;
+        color: ${({ theme }) => theme.cores.texto2};
+        font-weight: 600;
+    }
+
+    strong {
+        font-size: 16px;
+        font-weight: 800;
+        color: ${({ $positivo }) => $positivo ? "#2ecc71" : "#e74c3c"};
+    }
+
+    .pill-limite {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(46, 204, 113, 0.16);
+        color: #2ecc71;
+    }
+`;
+
+const AvisoErroSaldo = styled.div`
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(231, 76, 60, 0.12);
+    border: 1px solid rgba(231, 76, 60, 0.35);
+    color: ${({ theme }) => theme.cores.texto};
+    font-size: 12.5px;
+    line-height: 1.5;
+
+    strong {
+        color: #e74c3c;
+    }
+`;
+
+const AtalhosSaldoRow = styled.div`
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+`;
+
+const BtnAtalhoSaldo = styled.button`
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid ${({ theme }) => theme.cores.azul}44;
+    background: ${({ theme }) => theme.cores.azul}14;
+    color: ${({ theme }) => theme.cores.azul};
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+
+    &:hover {
+        background: ${({ theme }) => theme.cores.azul};
+        color: #fff;
+    }
+`;
+
+const GradeHorasExtras = styled.div`
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+`;
+
+const SubLabelInput = styled.span`
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: ${({ theme }) => theme.cores.texto2};
+    margin-bottom: 5px;
 `;
 
 

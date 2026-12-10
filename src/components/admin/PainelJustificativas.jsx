@@ -27,6 +27,7 @@ const TIPO_LABEL = {
     ENTRADA: "Entrada",
     SAIDA: "Saída",
     ABONO_FALTA: "Abono de Falta (Dia Inteiro)",
+    HORA_EXTRA: "Solicitação de Hora Extra",
 };
 
 const TIPO_ANEXO_LABEL = {
@@ -238,13 +239,39 @@ export default function PainelJustificativas({ funcionarios = [] }) {
 
             const ehFolgaCompensatoria = item.motivo === "FOLGA_COMPENSATORIA";
 
-            if (item.tipo === "ABONO_FALTA" || ehFolgaCompensatoria) {
+            if (item.tipo === "HORA_EXTRA") {
+                const companyIdFinal = item.companyId || userDados?.companyId || perfil?.companyId || usuario?.companyId;
+                const minutosCredito = Number(item.minutosExtras || 0);
+
+                if (minutosCredito <= 0) {
+                    toast.error("Esta solicitação de hora extra não possui quantidade de horas válida.");
+                    return;
+                }
+
+                await addDoc(collection(db, "banco_horas"), {
+                    userId: item.userId,
+                    companyId: companyIdFinal,
+                    tipo: "CREDITO",
+                    minutos: minutosCredito,
+                    descricao: `Hora Extra aprovada ref. ${format(new Date(item.dataHoraSolicitada), "dd/MM/yyyy")}${item.justificativa ? ` — ${item.justificativa.slice(0, 80)}` : ""}`,
+                    origem: "JUSTIFICATIVA_APROVADA",
+                    justificativaId: item.id,
+                    dataReferencia: dateSolicitada,
+                    motivo: "HORA_EXTRA",
+                    criadoEm: serverTimestamp(),
+                    criadoPor: usuario.uid,
+                });
+
+                toast.success(`Hora Extra aprovada! Creditado +${formatarDuracao(minutosCredito)} no banco de horas.`, { duration: 5000 });
+            } else if (item.tipo === "ABONO_FALTA" || ehFolgaCompensatoria) {
                 const companyIdFinal = item.companyId || userDados?.companyId || perfil?.companyId || usuario?.companyId;
 
                 if (ehFolgaCompensatoria) {
-                    // Calcula as horas de trabalho da jornada do dia para debitar do banco de horas
-                    let minutosDebito = 0;
-                    if (userDados) {
+                    // Prioriza a quantidade de minutos solicitada pelo colaborador (respeitando seu limite de saldo)
+                    let minutosDebito = Number(item.minutosFolga || 0);
+
+                    // Caso seja uma solicitação antiga sem minutosFolga explícito, calcula pela jornada do dia
+                    if (minutosDebito <= 0 && userDados) {
                         let jornadaDia = null;
                         if (userDados.jornadas) {
                             jornadaDia = userDados.jornadas[diaNome];
@@ -509,12 +536,22 @@ export default function PainelJustificativas({ funcionarios = [] }) {
                                         <span>Data/Hora</span>
                                         <strong>{formatarDataHora(item.dataHoraSolicitada)}</strong>
                                     </DetalheItem>
-                                    {item.motivo && (
+                                    {item.tipo === "HORA_EXTRA" && typeof item.minutosExtras === "number" && (
+                                        <DetalheItem>
+                                            <span>Horas Solicitadas</span>
+                                            <strong style={{ color: "#2ecc71" }}>
+                                                +{formatarDuracao(item.minutosExtras)} (Crédito)
+                                            </strong>
+                                        </DetalheItem>
+                                    )}
+                                    {item.motivo && item.tipo !== "HORA_EXTRA" && (
                                         <DetalheItem>
                                             <span>Motivo</span>
                                             <strong style={item.motivo === "FOLGA_COMPENSATORIA" ? { color: "#e67e22" } : undefined}>
                                                 {getMotivoLabel(item.motivo)}
-                                                {item.motivo === "FOLGA_COMPENSATORIA" ? " (Debita horas)" : ""}
+                                                {item.motivo === "FOLGA_COMPENSATORIA"
+                                                    ? (item.minutosFolga ? ` (Debita -${formatarDuracao(item.minutosFolga)})` : " (Debita horas)")
+                                                    : ""}
                                             </strong>
                                         </DetalheItem>
                                     )}

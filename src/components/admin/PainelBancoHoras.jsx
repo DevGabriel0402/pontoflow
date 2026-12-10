@@ -261,12 +261,10 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
           acordosFunc
         );
 
-        // 30 dias corridos (rolling) para o detalhamento
-        const periodoFimMes = format(hoje, "yyyy-MM-dd");
-        const hojeDate = new Date();
-        const trintaDiasAtras = new Date();
-        trintaDiasAtras.setDate(hojeDate.getDate() - 29);
-        const periodoInicioMes = format(trintaDiasAtras, "yyyy-MM-dd");
+        // Período exato do mês/ano selecionado para o detalhamento diário
+        const periodoInicioMes = format(inicioMes, "yyyy-MM-dd");
+        const fimLimite = fimDoPeriodo < hoje ? fimDoPeriodo : hoje;
+        const periodoFimMes = format(fimLimite, "yyyy-MM-dd");
 
         const dias = calcularResumoDiario(
           pontosFunc,

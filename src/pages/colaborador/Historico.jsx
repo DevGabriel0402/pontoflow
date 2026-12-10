@@ -27,6 +27,9 @@ function formatarTipo(tipo) {
   const map = {
     ENTRADA: "Entrada",
     SAIDA: "Saída",
+    ABONO_FALTA: "Abono de Falta",
+    FOLGA_COMPENSATORIA: "Folga Compensatória",
+    HORA_EXTRA: "Hora Extra",
   };
   return map[tipo] || tipo;
 }
@@ -52,6 +55,7 @@ function getIcone(tipo, dentroDoRaio) {
     case "ENTRADA": return <FiCheck />;
     case "SAIDA": return <FiCheck />;
     case "ABONO_FALTA": return <FiFileText />;
+    case "HORA_EXTRA": return <FiClock />;
     case "FERIAS": return <FiUserCheck />;
     case "FERIADO": return <FiCalendar />;
     case "RECESSO": return <FiCalendar />;

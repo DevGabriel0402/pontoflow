@@ -7,7 +7,7 @@ import { useClock } from "../../hooks/useClock";
 import { usePonto } from "../../hooks/usePonto";
 import { toast } from "react-hot-toast";
 import { GoPasskeyFill } from "react-icons/go";
-import { FiShield, FiClock, FiMap, FiAlertTriangle, FiMapPin, FiCamera, FiRefreshCw, FiCheckCircle, FiLogOut, FiSun, FiCalendar } from "react-icons/fi";
+import { FiShield, FiClock, FiMap, FiAlertTriangle, FiMapPin, FiCamera, FiRefreshCw, FiCheckCircle, FiLogOut, FiSun, FiCalendar, FiPlusCircle } from "react-icons/fi";
 import { useSync } from "../../hooks/useSync";
 import { useHistoricoPontos } from "../../hooks/useHistoricoPontos";
 import { obterFila } from "../../services/offlineQueue";
@@ -67,6 +67,7 @@ function getDataPonto(p) {
 export default function HomeColaborador() {
   const { usuario, perfil, isAdmin, logout, recarregarPerfil, temModulo, empresaConfig } = useAuth();
   const { config } = useConfig();
+  const permitirFolgaCompensatoria = config?.regras?.permitirFolgaCompensatoria !== false;
   const { hora, data, agora } = useClock();
 
   const corPrimaria = empresaConfig?.config?.visual?.corPrimaria || "#4facfe";
@@ -636,6 +637,37 @@ export default function HomeColaborador() {
                 <SubSaldo>Saldo em Dias</SubSaldo>
               </BoxSaldo>
             </GradeSaldo>
+            {permitirFolgaCompensatoria && (
+              <BotaoSolicitarHoraExtra
+                type="button"
+                disabled={saldoMinutos <= 0}
+                title={
+                  saldoMinutos <= 0
+                    ? "Você precisa ter saldo positivo de horas extras para solicitar folga compensatória"
+                    : `Solicitar folga compensatória (limite: ${formatarSaldo(saldoMinutos)})`
+                }
+                onClick={() => {
+                  if (saldoMinutos <= 0) {
+                    toast.error("Você precisa ter saldo positivo de horas extras para solicitar folga compensatória.");
+                    return;
+                  }
+                  setJustificativaPreenchida({
+                    tipo: "FOLGA_COMPENSATORIA",
+                    motivo: "FOLGA_COMPENSATORIA",
+                    dataHoraSolicitada: format(new Date(), "yyyy-MM-dd'T'12:00"),
+                    justificativa: ""
+                  });
+                  setModalJustificativaAberto(true);
+                }}
+              >
+                <FiPlusCircle size={15} aria-hidden="true" />
+                <span>
+                  {saldoMinutos > 0
+                    ? `Solicitar Folga Compensatória (${formatarSaldo(saldoMinutos)})`
+                    : "Folga Compensatória (sem saldo disponível)"}
+                </span>
+              </BotaoSolicitarHoraExtra>
+            )}
           </ContainerSaldo>
         )}
 
@@ -1211,6 +1243,38 @@ const GradeSaldo = styled.div`
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+`;
+
+const BotaoSolicitarHoraExtra = styled.button`
+  margin-top: 10px;
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid ${({ theme }) => theme.cores.azul}44;
+  background: ${({ theme }) => theme.cores.azul}14;
+  color: ${({ theme }) => theme.cores.azul};
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+
+  &:hover:not(:disabled) {
+    background: ${({ theme }) => theme.cores.azul};
+    color: #fff;
+    border-color: ${({ theme }) => theme.cores.azul};
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    border-color: ${({ theme }) => theme.cores.borda};
+    background: ${({ theme }) => theme.cores.superficie2};
+    color: ${({ theme }) => theme.cores.texto2};
+  }
 `;
 
 const BoxSaldo = styled.div`
@@ -1825,10 +1889,18 @@ const BtnMapa = styled.button`
   cursor: pointer;
   transition: all 0.2s;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background: ${({ theme }) => theme.cores.azul};
     color: #fff;
     border-color: ${({ theme }) => theme.cores.azul};
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    border-color: ${({ theme }) => theme.cores.borda};
+    background: ${({ theme }) => theme.cores.superficie2};
+    color: ${({ theme }) => theme.cores.texto2};
   }
 `;
 

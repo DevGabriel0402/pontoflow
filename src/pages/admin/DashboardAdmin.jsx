@@ -154,6 +154,8 @@ export default function DashboardAdmin() {
   const [tempNomePainel, setTempNomePainel] = React.useState("");
   const [pontoParaMapa, setPontoParaMapa] = React.useState(null);
   const [configPontosAtivos, setConfigPontosAtivos] = React.useState(['entrada', 'saida']);
+  const [configPermitirFolga, setConfigPermitirFolga] = React.useState(true);
+  const [salvandoFolgaToggle, setSalvandoFolgaToggle] = React.useState(false);
   const [salvandoConfig, setSalvandoConfig] = React.useState(false);
   const [bancoHoras, setBancoHoras] = React.useState([]);
   const backupInputRef = React.useRef(null);
@@ -233,6 +235,7 @@ export default function DashboardAdmin() {
           if (Array.isArray(pAtivos) && pAtivos.length > 0) {
             setConfigPontosAtivos(pAtivos);
           }
+          setConfigPermitirFolga(configData.regras?.permitirFolgaCompensatoria !== false);
         }
       } catch (e) {
         console.error("Erro ao carregar settings:", e);
@@ -269,6 +272,7 @@ export default function DashboardAdmin() {
           "config.feriados": listaFeriados,
           "config.ausencias": listaAusencias,
           "config.regras.pontosAtivos": configPontosAtivos,
+          "config.regras.permitirFolgaCompensatoria": configPermitirFolga,
           "config.atualizadoEm": new Date(),
         });
       } else {
@@ -281,6 +285,7 @@ export default function DashboardAdmin() {
           feriados: listaFeriados,
           ausencias: listaAusencias,
           "regras.pontosAtivos": configPontosAtivos,
+          "regras.permitirFolgaCompensatoria": configPermitirFolga,
           atualizadoEm: new Date(),
         });
       }
@@ -290,6 +295,40 @@ export default function DashboardAdmin() {
       toast.error("Erro ao salvar. Verifique suas permissões.");
     } finally {
       setSalvandoConfig(false);
+    }
+  };
+
+  const handleToggleFolgaCompensatoria = async () => {
+    const novoValor = !configPermitirFolga;
+    setConfigPermitirFolga(novoValor);
+    setSalvandoFolgaToggle(true);
+    try {
+      const companyId = perfil?.companyId;
+      if (companyId) {
+        await updateDoc(doc(db, "companies", companyId), {
+          "config.regras.permitirFolgaCompensatoria": novoValor,
+          "config.atualizadoEm": new Date(),
+        });
+      } else {
+        await setDoc(doc(db, "settings", "geofencing"), {
+          regras: {
+            pontosAtivos: configPontosAtivos,
+            permitirFolgaCompensatoria: novoValor,
+          },
+          atualizadoEm: new Date(),
+        }, { merge: true });
+      }
+      toast.success(
+        novoValor
+          ? "Solicitação de Folga Compensatória ativada para colaboradores."
+          : "Solicitação de Folga Compensatória desativada para colaboradores."
+      );
+    } catch (e) {
+      console.error(e);
+      setConfigPermitirFolga(!novoValor);
+      toast.error("Erro ao atualizar esta configuração.");
+    } finally {
+      setSalvandoFolgaToggle(false);
     }
   };
 
@@ -1329,12 +1368,38 @@ export default function DashboardAdmin() {
                                   <span className="badge-ativo">Ativo</span>
                                 )}
                               </div>
-                              <p>
-                                Fluxo direto e sem atrito. O colaborador registra a Entrada ao iniciar a jornada e a Saída ao encerrar o expediente.
-                              </p>
-                            </CardOpcaoRegime>
-                          </div>
-                        </ConfigPainelCorpo>
+                                <p>
+                                  Fluxo direto e sem atrito. O colaborador registra a Entrada ao iniciar a jornada e a Saída ao encerrar o expediente.
+                                </p>
+                              </CardOpcaoRegime>
+                            </div>
+
+                            <ConfigToggleCard $ativo={configPermitirFolga}>
+                              <div className="toggle-info">
+                                <div className="toggle-topo">
+                                  <strong>Solicitação de Folga Compensatória</strong>
+                                  <ToggleStatusBadge $ativo={configPermitirFolga}>
+                                    {configPermitirFolga ? "Ativada" : "Desativada"}
+                                  </ToggleStatusBadge>
+                                </div>
+                                <p>
+                                  Permite que colaboradores com <strong>saldo positivo de horas extras</strong> solicitem folga compensatória diretamente pelo aplicativo, respeitando sempre o limite do saldo disponível no Banco de Horas.
+                                </p>
+                              </div>
+
+                              <ToggleSwitchBtn
+                                type="button"
+                                role="switch"
+                                aria-checked={configPermitirFolga}
+                                aria-label="Ativar ou desativar solicitação de folga compensatória"
+                                $ativo={configPermitirFolga}
+                                disabled={salvandoFolgaToggle}
+                                onClick={handleToggleFolgaCompensatoria}
+                              >
+                                <span className="thumb" />
+                              </ToggleSwitchBtn>
+                            </ConfigToggleCard>
+                          </ConfigPainelCorpo>
                       </ConfigPainelCard>
                     )}
 
@@ -3386,5 +3451,102 @@ const CardOpcaoRegime = styled.div`
   &:hover {
     border-color: var(--cor-primaria, #2f81f7);
     transform: translateY(-1px);
+  }
+`;
+
+const ConfigToggleCard = styled.div`
+  margin-top: 18px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: ${({ theme }) => theme.cores.superficie2};
+  border: 1px solid ${({ theme, $ativo }) =>
+    $ativo ? "rgba(34, 197, 94, 0.35)" : theme.cores.borda};
+  transition: border-color 0.2s ease, background 0.2s ease;
+
+  .toggle-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .toggle-topo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+
+    strong {
+      color: ${({ theme }) => theme.cores.texto};
+      font-size: 14px;
+      font-weight: 700;
+    }
+  }
+
+  p {
+    margin: 0;
+    font-size: 12.5px;
+    color: ${({ theme }) => theme.cores.texto2};
+    line-height: 1.5;
+
+    strong {
+      color: ${({ theme }) => theme.cores.texto};
+      font-weight: 600;
+    }
+  }
+
+  @media (max-width: 640px) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+`;
+
+const ToggleStatusBadge = styled.span`
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  background: ${({ $ativo }) =>
+    $ativo ? "rgba(34, 197, 94, 0.14)" : "rgba(148, 163, 184, 0.16)"};
+  color: ${({ $ativo, theme }) =>
+    $ativo ? "#16a34a" : theme.cores.texto2};
+  border: 1px solid ${({ $ativo, theme }) =>
+    $ativo ? "rgba(34, 197, 94, 0.32)" : theme.cores.borda};
+`;
+
+const ToggleSwitchBtn = styled.button`
+  position: relative;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid ${({ $ativo, theme }) =>
+    $ativo ? "#16a34a" : theme.cores.borda};
+  background: ${({ $ativo, theme }) =>
+    $ativo ? "#22c55e" : (theme.nome === "dark" ? "rgba(255,255,255,0.1)" : "#cbd5e1")};
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+
+  .thumb {
+    position: absolute;
+    top: 3px;
+    left: ${({ $ativo }) => ($ativo ? "25px" : "3px")};
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+    transition: left 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: wait;
   }
 `;
