@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import styled from "styled-components";
 import { toast } from "react-hot-toast";
-import { FiEdit2, FiX } from "react-icons/fi";
+import { FiEdit2, FiX, FiCalendar } from "react-icons/fi";
 import { doc, updateDoc } from "firebase/firestore";
+import { format, addDays } from "date-fns";
 import { db } from "../../services/firebase";
 import SeletorAcordeao from "../SeletorAcordeao";
 import { useConfig } from "../../contexts/ConfigContexto";
 import { maskMatricula, unmaskMatricula } from "../../utils/mascaras";
 import { useAuth } from "../../contexts/AuthContexto";
+import { resolverJornadaDoDia } from "../../utils/pontoUtils";
 
 export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }) {
   const { config } = useConfig();
@@ -61,6 +63,11 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
   ];
 
   const [carregando, setCarregando] = useState(false);
+  const [dataVigenciaJornada, setDataVigenciaJornada] = useState(() =>
+    format(addDays(new Date(), 1), "yyyy-MM-dd")
+  );
+  const jornadaOriginalRef = useRef(null);
+  const cargaOriginalRef = useRef("44 Horas");
 
   // Preenche os campos com os dados do funcionário
   useEffect(() => {
@@ -70,15 +77,38 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
       setDataNascimento(funcionario.dataNascimento || "");
       setRole(funcionario.role || "colaborador");
       setFuncao(funcionario.funcao || "");
-      setCargaHorariaSemanal(funcionario.cargaHorariaSemanal || "44 Horas");
+      const hojeKey = format(new Date(), "yyyy-MM-dd");
+      const jornadaResolvida = resolverJornadaDoDia(
+        funcionario.jornadas || funcionario.jornada,
+        funcionario.cargaHorariaSemanal || "44 Horas",
+        funcionario.historicoJornadas,
+        hojeKey
+      );
+
+      const cargaInit =
+        (Array.isArray(funcionario.historicoJornadas) && funcionario.historicoJornadas.length > 0
+          ? (
+              [...funcionario.historicoJornadas]
+                .filter((h) => h && h.aPartirDe && h.aPartirDe <= hojeKey)
+                .sort((a, b) => a.aPartirDe.localeCompare(b.aPartirDe))
+                .pop()?.cargaHorariaSemanal
+            )
+          : null) ||
+        funcionario.cargaHorariaSemanal ||
+        "44 Horas";
+      setCargaHorariaSemanal(cargaInit);
+      cargaOriginalRef.current = cargaInit;
       setMatricula(maskMatricula(funcionario.matricula || ""));
       setExigirGeo(funcionario.exigirGeo !== false);
+      setDataVigenciaJornada(format(addDays(new Date(), 1), "yyyy-MM-dd"));
 
-      if (funcionario.jornadas) {
-        setJornadas(funcionario.jornadas);
-      } else if (funcionario.jornada) {
+      const jAtual = jornadaResolvida?.jornadas;
+      if (jAtual && (jAtual.segunda || jAtual.domingo)) {
+        setJornadas(jAtual);
+        jornadaOriginalRef.current = jAtual;
+      } else if (jAtual && jAtual.entrada) {
         // Modo legado: copia os horários antigos para os dias úteis
-        const l = funcionario.jornada;
+        const l = jAtual;
         const copiaLegada = {
           entrada: l.entrada || "08:00",
           inicioIntervalo: l.inicioIntervalo || "12:00",
@@ -86,7 +116,7 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
           saida: l.saida || "17:00",
           ativo: true
         };
-        setJornadas({
+        const jornadasLegadas = {
           segunda: { ...copiaLegada },
           terca: { ...copiaLegada },
           quarta: { ...copiaLegada },
@@ -94,10 +124,21 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
           sexta: { ...copiaLegada },
           sabado: { entrada: "08:00", inicioIntervalo: "12:00", fimIntervalo: "13:00", saida: "12:00", ativo: false },
           domingo: { entrada: "08:00", inicioIntervalo: "12:00", fimIntervalo: "13:00", saida: "12:00", ativo: false },
-        });
+        };
+        setJornadas(jornadasLegadas);
+        jornadaOriginalRef.current = jornadasLegadas;
+      } else {
+        jornadaOriginalRef.current = null;
       }
     }
   }, [funcionario]);
+
+  const houveMudancaJornada = Boolean(
+    jornadaOriginalRef.current && (
+      JSON.stringify(jornadas) !== JSON.stringify(jornadaOriginalRef.current) ||
+      cargaHorariaSemanal !== cargaOriginalRef.current
+    )
+  );
 
   const handleSalvar = async (e) => {
     e.preventDefault();
@@ -105,7 +146,7 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
 
     setCarregando(true);
     try {
-      await updateDoc(doc(db, "users", funcionario.id), {
+      const payload = {
         nome: nome.trim(),
         dataNascimento,
         role,
@@ -115,8 +156,44 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
         cargaHorariaSemanal,
         matricula: unmaskMatricula(matricula, config?.regras?.digitosMatricula),
         status: 'ativo' // Remove o status 'novo' ao salvar as edições
-      });
-      toast.success("Funcionário atualizado!");
+      };
+
+      // Preserva todo o Banco de Horas anterior versionando a jornada a partir da data de vigência (padrão: amanhã)
+      if (houveMudancaJornada) {
+        const vigenciaKey = dataVigenciaJornada || format(addDays(new Date(), 1), "yyyy-MM-dd");
+        const historicoExistente = Array.isArray(funcionario.historicoJornadas)
+          ? [...funcionario.historicoJornadas]
+          : [];
+
+        if (historicoExistente.length === 0 && jornadaOriginalRef.current) {
+          historicoExistente.push({
+            aPartirDe: "2000-01-01",
+            jornadas: jornadaOriginalRef.current,
+            cargaHorariaSemanal: cargaOriginalRef.current,
+          });
+        }
+
+        const historicoSemDuplicata = historicoExistente.filter(
+          (item) => item && item.aPartirDe !== vigenciaKey
+        );
+
+        historicoSemDuplicata.push({
+          aPartirDe: vigenciaKey,
+          jornadas,
+          cargaHorariaSemanal,
+        });
+
+        historicoSemDuplicata.sort((a, b) => a.aPartirDe.localeCompare(b.aPartirDe));
+        payload.historicoJornadas = historicoSemDuplicata;
+      }
+
+      await updateDoc(doc(db, "users", funcionario.id), payload);
+      if (houveMudancaJornada) {
+        const vigFmt = format(new Date(`${(dataVigenciaJornada || format(addDays(new Date(), 1), "yyyy-MM-dd"))}T12:00:00`), "dd/MM/yyyy");
+        toast.success(`Funcionário atualizado! Nova jornada válida a partir de ${vigFmt} (saldo anterior preservado).`);
+      } else {
+        toast.success("Funcionário atualizado!");
+      }
       onFechar();
     } catch (err) {
       console.error(err);
@@ -250,6 +327,22 @@ export default function ModalEditarFuncionario({ aberto, funcionario, onFechar }
             <Separador />
 
             <label style={{ fontSize: 13, fontWeight: 700, color: '#e1e1e6' }}>Jornadas Diárias (Opcional)</label>
+            {houveMudancaJornada && (
+              <AvisoVigenciaBox>
+                <div className="aviso-topo">
+                  <FiCalendar size={15} />
+                  <strong>Saldo anterior do Banco de Horas preservado</strong>
+                </div>
+                <p>
+                  Os dias anteriores continuarão usando o horário antigo. O novo horário passará a contar a partir da data abaixo:
+                </p>
+                <input
+                  type="date"
+                  value={dataVigenciaJornada}
+                  onChange={(e) => setDataVigenciaJornada(e.target.value)}
+                />
+              </AvisoVigenciaBox>
+            )}
             <JornadaArea style={{ opacity: (role === 'admin' && !isSuperAdmin) ? 0.5 : 1, pointerEvents: (role === 'admin' && !isSuperAdmin) ? 'none' : 'auto' }}>
               {diasSemanaInfo.map((dia) => {
                 const conf = jornadas[dia.key];
@@ -550,5 +643,50 @@ const Select = styled.select`
   option {
     background: ${({ theme }) => theme.cores.superficie2};
     color: ${({ theme }) => theme.cores.texto};
+  }
+`;
+
+const AvisoVigenciaBox = styled.div`
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(47, 129, 247, 0.1);
+  border: 1px solid rgba(47, 129, 247, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .aviso-topo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: ${({ theme }) => theme.cores.azul};
+    font-size: 12.5px;
+
+    strong {
+      font-weight: 800;
+    }
+  }
+
+  p {
+    margin: 0;
+    font-size: 12px;
+    color: ${({ theme }) => theme.cores.texto2};
+    line-height: 1.45;
+  }
+
+  input[type="date"] {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid ${({ theme }) => theme.cores.borda};
+    background: ${({ theme }) => theme.cores.superficie};
+    color: ${({ theme }) => theme.cores.texto};
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+
+    &::-webkit-calendar-picker-indicator {
+      filter: ${({ theme }) => theme.nome === "dark" ? "invert(1)" : "none"};
+    }
   }
 `;

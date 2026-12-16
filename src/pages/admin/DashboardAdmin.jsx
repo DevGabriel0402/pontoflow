@@ -11,7 +11,7 @@ import {
   FiFileText, FiFile, FiSearch, FiGrid, FiClock, FiSettings, FiDownload, FiMapPin, FiAlertTriangle, FiAlertCircle, FiCheckSquare, FiMoreVertical, FiUserPlus, FiUsers, FiUserCheck, FiUserX, FiArrowLeft, FiMap, FiCalendar, FiCheckCircle, FiTrash2, FiMessageSquare, FiEdit2, FiDatabase, FiLock, FiLogOut, FiKey,
   FiShield, FiBell, FiPlus, FiUpload, FiShare2, FiChevronDown, FiSun
 } from "react-icons/fi";
-import { format, differenceInMinutes, startOfMonth, endOfMonth } from "date-fns";
+import { format, differenceInMinutes, startOfMonth, endOfMonth, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import SeletorAcordeao from "../../components/SeletorAcordeao";
 import ModalEditarFuncionario from "../../components/admin/ModalEditarFuncionario";
@@ -36,7 +36,7 @@ import ModalCompartilharSistema from "../../components/admin/ModalCompartilharSi
 import ModalEnviarNotificacao from "../../components/admin/ModalEnviarNotificacao";
 import BotaoTema from "../../components/BotaoTema";
 import { usePonto } from "../../hooks/usePonto";
-import { calcularResumoDiario, formatarDuracao } from "../../utils/pontoUtils";
+import { calcularResumoDiario, formatarDuracao, reduzirJornadaPara40h, parseCargaHoraria } from "../../utils/pontoUtils";
 import { MOTIVOS_JUSTIFICATIVA } from "../../components/colaborador/ModalJustificativa";
 import { maskMatricula } from "../../utils/mascaras";
 import DateRangePicker from "../../components/DateRangePicker";
@@ -156,6 +156,20 @@ export default function DashboardAdmin() {
   const [configPontosAtivos, setConfigPontosAtivos] = React.useState(['entrada', 'saida']);
   const [configPermitirFolga, setConfigPermitirFolga] = React.useState(true);
   const [salvandoFolgaToggle, setSalvandoFolgaToggle] = React.useState(false);
+  const [configNovaJornada40h, setConfigNovaJornada40h] = React.useState({
+    ativa: false,
+    dataVigencia: null,
+    ativadoEm: null,
+    ativadoPor: null,
+  });
+  const [salvandoNovaJornada, setSalvandoNovaJornada] = React.useState(false);
+  const [modalAtivarJornadaAberto, setModalAtivarJornadaAberto] = React.useState(false);
+  const [dataVigenciaNovaJornada, setDataVigenciaNovaJornada] = React.useState(() =>
+    format(addDays(new Date(), 1), "yyyy-MM-dd")
+  );
+  const [modalDesativarJornadaAberto, setModalDesativarJornadaAberto] = React.useState(false);
+  const [codigoDesativarJornada, setCodigoDesativarJornada] = React.useState("");
+  const [erroCodigoJornada, setErroCodigoJornada] = React.useState("");
   const [salvandoConfig, setSalvandoConfig] = React.useState(false);
   const [bancoHoras, setBancoHoras] = React.useState([]);
   const backupInputRef = React.useRef(null);
@@ -236,6 +250,9 @@ export default function DashboardAdmin() {
             setConfigPontosAtivos(pAtivos);
           }
           setConfigPermitirFolga(configData.regras?.permitirFolgaCompensatoria !== false);
+          if (configData.regras?.novaJornada40h) {
+            setConfigNovaJornada40h(configData.regras.novaJornada40h);
+          }
         }
       } catch (e) {
         console.error("Erro ao carregar settings:", e);
@@ -329,6 +346,211 @@ export default function DashboardAdmin() {
       toast.error("Erro ao atualizar esta configuração.");
     } finally {
       setSalvandoFolgaToggle(false);
+    }
+  };
+
+  const aplicandoVigenciaRef = React.useRef(false);
+
+  const aplicarNovaJornadaNosColaboradores = React.useCallback(async (vigenciaKey, aplicarNoCadastroAgora) => {
+    const listaColabs = (funcionarios || []).filter((f) => f.role !== "admin");
+    let totalAtualizados = 0;
+
+    await Promise.all(
+      listaColabs.map(async (f) => {
+        const jornadaBase = f.jornadas || f.jornada;
+        const cargaAtualNum = parseCargaHoraria(f.cargaHorariaSemanal);
+        const { alterou, jornadas: jornadasReduzidas } = reduzirJornadaPara40h(jornadaBase);
+
+        if (!alterou && cargaAtualNum < 44) return;
+
+        const historicoAtual = Array.isArray(f.historicoJornadas) ? [...f.historicoJornadas] : [];
+        if (historicoAtual.length === 0 && jornadaBase) {
+          historicoAtual.push({
+            aPartirDe: "2000-01-01",
+            jornadas: jornadaBase,
+            cargaHorariaSemanal: f.cargaHorariaSemanal || "44 Horas",
+          });
+        }
+
+        const historicoLimpo = historicoAtual.filter(
+          (h) => h && h.origem !== "NOVA_JORNADA_40H" && h.aPartirDe !== vigenciaKey
+        );
+
+        historicoLimpo.push({
+          aPartirDe: vigenciaKey,
+          jornadas: jornadasReduzidas,
+          cargaHorariaSemanal: "40 Horas",
+          origem: "NOVA_JORNADA_40H",
+        });
+
+        historicoLimpo.sort((a, b) => a.aPartirDe.localeCompare(b.aPartirDe));
+
+        const updatePayload = {
+          historicoJornadas: historicoLimpo,
+        };
+
+        if (aplicarNoCadastroAgora) {
+          updatePayload.jornadas = jornadasReduzidas;
+          updatePayload.cargaHorariaSemanal = "40 Horas";
+        }
+
+        await updateDoc(doc(db, "users", f.id), updatePayload);
+        totalAtualizados += 1;
+      })
+    );
+
+    return totalAtualizados;
+  }, [funcionarios]);
+
+  // Quando chegar o dia de vigência da Nova Jornada, aplica automaticamente 07:00–17:00 -> 07:00–16:00 nos cadastros
+  React.useEffect(() => {
+    const nj = config?.regras?.novaJornada40h || configNovaJornada40h;
+    if (!nj?.ativa || !nj?.dataVigencia || nj?.horariosAplicados) return;
+    if (!funcionarios || funcionarios.length === 0) return;
+
+    const hojeKey = format(new Date(), "yyyy-MM-dd");
+    if (hojeKey < nj.dataVigencia) return;
+    if (aplicandoVigenciaRef.current) return;
+
+    aplicandoVigenciaRef.current = true;
+    (async () => {
+      try {
+        const qtd = await aplicarNovaJornadaNosColaboradores(nj.dataVigencia, true);
+        const companyId = perfil?.companyId;
+        if (companyId) {
+          await updateDoc(doc(db, "companies", companyId), {
+            "config.regras.novaJornada40h.horariosAplicados": true,
+            "config.regras.novaJornada40h.horariosAplicadosEm": new Date().toISOString(),
+          });
+        }
+        setConfigNovaJornada40h((prev) => ({ ...prev, horariosAplicados: true }));
+        if (qtd > 0) {
+          toast.success(`Nova Jornada 40h entrou em vigor! ${qtd} colaborador(es) atualizados para 07:00–16:00.`);
+        }
+      } catch (err) {
+        console.error("Erro ao aplicar vigência automática da Nova Jornada:", err);
+        aplicandoVigenciaRef.current = false;
+      }
+    })();
+  }, [config?.regras?.novaJornada40h, configNovaJornada40h, funcionarios, perfil?.companyId, aplicarNovaJornadaNosColaboradores]);
+
+  const handleAtivarNovaJornada40h = async () => {
+    if (!dataVigenciaNovaJornada) {
+      toast.error("Informe a data de início da Nova Jornada.");
+      return;
+    }
+    setSalvandoNovaJornada(true);
+    try {
+      const vigenciaKey = dataVigenciaNovaJornada;
+      const hojeKey = format(new Date(), "yyyy-MM-dd");
+      const aplicarAgora = hojeKey >= vigenciaKey;
+      const vigenciaFmt = format(new Date(`${vigenciaKey}T12:00:00`), "dd/MM/yyyy");
+
+      const totalAtualizados = await aplicarNovaJornadaNosColaboradores(vigenciaKey, aplicarAgora);
+
+      const payload = {
+        ativa: true,
+        dataVigencia: vigenciaKey,
+        ativadoEm: new Date().toISOString(),
+        ativadoPor: perfil?.nome || usuario?.email || "Administrador",
+        horariosAplicados: aplicarAgora,
+      };
+
+      const companyId = perfil?.companyId;
+      if (companyId) {
+        await updateDoc(doc(db, "companies", companyId), {
+          "config.regras.novaJornada40h": payload,
+          "config.atualizadoEm": new Date(),
+        });
+      } else {
+        await setDoc(doc(db, "settings", "geofencing"), {
+          regras: {
+            pontosAtivos: configPontosAtivos,
+            permitirFolgaCompensatoria: configPermitirFolga,
+            novaJornada40h: payload,
+          },
+          atualizadoEm: new Date(),
+        }, { merge: true });
+      }
+
+      setConfigNovaJornada40h(payload);
+      setModalAtivarJornadaAberto(false);
+      toast.success(
+        `Nova Jornada 40h ativada para ${vigenciaFmt}! ${totalAtualizados} colaborador(es) programados (07:00–17:00 → 07:00–16:00) com saldo anterior preservado.`
+      );
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao ativar a Nova Jornada. Verifique suas permissões.");
+    } finally {
+      setSalvandoNovaJornada(false);
+    }
+  };
+
+  const handleConfirmarDesativarNovaJornada40h = async (e) => {
+    if (e) e.preventDefault();
+    if (!isSuperAdmin) {
+      toast.error("Somente o usuário Master pode desativar a Nova Jornada.");
+      return;
+    }
+    if (codigoDesativarJornada.trim() !== "110626") {
+      setErroCodigoJornada("Código de segurança incorreto. Tente novamente.");
+      return;
+    }
+
+    setSalvandoNovaJornada(true);
+    setErroCodigoJornada("");
+    try {
+      // Restaura a jornada anterior dos colaboradores que receberam a transição automática NOVA_JORNADA_40H
+      const listaColabs = (funcionarios || []).filter(
+        (f) => Array.isArray(f.historicoJornadas) && f.historicoJornadas.some((h) => h?.origem === "NOVA_JORNADA_40H")
+      );
+      await Promise.all(
+        listaColabs.map(async (f) => {
+          const restante = f.historicoJornadas
+            .filter((h) => h && h.origem !== "NOVA_JORNADA_40H")
+            .sort((a, b) => a.aPartirDe.localeCompare(b.aPartirDe));
+          const anterior = restante[restante.length - 1];
+          const restorePayload = { historicoJornadas: restante };
+          if (anterior?.jornadas) restorePayload.jornadas = anterior.jornadas;
+          if (anterior?.cargaHorariaSemanal) restorePayload.cargaHorariaSemanal = anterior.cargaHorariaSemanal;
+          await updateDoc(doc(db, "users", f.id), restorePayload);
+        })
+      );
+
+      const payload = {
+        ...configNovaJornada40h,
+        ativa: false,
+        horariosAplicados: false,
+        desativadoEm: new Date().toISOString(),
+        desativadoPor: perfil?.nome || usuario?.email || "Master",
+      };
+
+      const companyId = perfil?.companyId;
+      if (companyId) {
+        await updateDoc(doc(db, "companies", companyId), {
+          "config.regras.novaJornada40h": payload,
+          "config.atualizadoEm": new Date(),
+        });
+      } else {
+        await setDoc(doc(db, "settings", "geofencing"), {
+          regras: {
+            pontosAtivos: configPontosAtivos,
+            permitirFolgaCompensatoria: configPermitirFolga,
+            novaJornada40h: payload,
+          },
+          atualizadoEm: new Date(),
+        }, { merge: true });
+      }
+
+      setConfigNovaJornada40h(payload);
+      setModalDesativarJornadaAberto(false);
+      setCodigoDesativarJornada("");
+      toast.success("Nova Jornada 40h desativada e horários anteriores restaurados.");
+    } catch (e) {
+      console.error(e);
+      toast.error("Erro ao desativar a Nova Jornada.");
+    } finally {
+      setSalvandoNovaJornada(false);
     }
   };
 
@@ -589,7 +811,9 @@ export default function DashboardAdmin() {
         format(new Date(), "yyyy-MM-dd"),
         feriados,
         dataCriacaoTotal,
-        acordosFunc
+        acordosFunc,
+        config?.regras?.novaJornada40h,
+        func.historicoJornadas
       );
 
       const somaAuto = resumoHistorico.reduce((acc, d) => acc + (d.diferenca ?? 0), 0);
@@ -608,7 +832,9 @@ export default function DashboardAdmin() {
         dataFim,
         feriados,
         dataCriacao,
-        acordosFunc
+        acordosFunc,
+        config?.regras?.novaJornada40h,
+        func.historicoJornadas
       );
 
       resumosUser.forEach(r => {
@@ -1399,6 +1625,85 @@ export default function DashboardAdmin() {
                                 <span className="thumb" />
                               </ToggleSwitchBtn>
                             </ConfigToggleCard>
+
+                            {(() => {
+                              const njAtiva = configNovaJornada40h?.ativa === true;
+                              const vigKey = configNovaJornada40h?.dataVigencia;
+                              const vigFmt = vigKey
+                                ? format(new Date(`${vigKey}T12:00:00`), "dd/MM/yyyy", { locale: ptBR })
+                                : null;
+                              const hojeKeyCfg = format(new Date(), "yyyy-MM-dd");
+                              const jaVigente = njAtiva && vigKey && hojeKeyCfg >= vigKey;
+
+                              return (
+                                <ConfigJornadaCard $ativo={njAtiva}>
+                                  <div className="jornada-info">
+                                    <div className="toggle-topo">
+                                      <strong>Nova Jornada de Trabalho (44h → 40h semanais)</strong>
+                                      <ToggleStatusBadge $ativo={njAtiva}>
+                                        {njAtiva
+                                          ? (jaVigente ? `Ativa desde ${vigFmt}` : `Vigência em ${vigFmt}`)
+                                          : "Inativa"}
+                                      </ToggleStatusBadge>
+                                    </div>
+                                    <p>
+                                      Atualiza a jornada esperada dos colaboradores de <strong>44h semanais</strong> (antes 10h seg–qui e 9h sex) para <strong>9h todos os dias (segunda a sexta)</strong> a partir do dia seguinte ao acionamento.
+                                      Todos os saldos, débitos, créditos e registros anteriores são preservados integralmente.
+                                    </p>
+                                    {njAtiva && vigFmt && (
+                                      <div className="jornada-meta">
+                                        <span>
+                                          <strong>Data de vigência:</strong> {vigFmt} (dias anteriores permanecem no formato antigo)
+                                        </span>
+                                        {configNovaJornada40h?.ativadoPor && (
+                                          <span>
+                                            <strong>Ativada por:</strong> {configNovaJornada40h.ativadoPor}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <div className="jornada-acoes">
+                                    {!njAtiva ? (
+                                      <BtnAtivarJornada
+                                        type="button"
+                                        disabled={salvandoNovaJornada}
+                                        onClick={() => {
+                                          setDataVigenciaNovaJornada(format(addDays(new Date(), 1), "yyyy-MM-dd"));
+                                          setModalAtivarJornadaAberto(true);
+                                        }}
+                                      >
+                                        <FiCheckCircle size={15} />
+                                        <span>Ativar Nova Jornada (40h)</span>
+                                      </BtnAtivarJornada>
+                                    ) : isSuperAdmin ? (
+                                      <BtnDesativarJornada
+                                        type="button"
+                                        disabled={salvandoNovaJornada}
+                                        onClick={() => {
+                                          setCodigoDesativarJornada("");
+                                          setErroCodigoJornada("");
+                                          setModalDesativarJornadaAberto(true);
+                                        }}
+                                      >
+                                        <FiLock size={15} />
+                                        <span>Desativar Nova Jornada</span>
+                                      </BtnDesativarJornada>
+                                    ) : (
+                                      <BtnJornadaBloqueado
+                                        type="button"
+                                        disabled
+                                        title="Apenas o usuário Master pode desativar esta configuração com código de segurança."
+                                      >
+                                        <FiLock size={14} />
+                                        <span>Desativação restrita ao Master</span>
+                                      </BtnJornadaBloqueado>
+                                    )}
+                                  </div>
+                                </ConfigJornadaCard>
+                              );
+                            })()}
                           </ConfigPainelCorpo>
                       </ConfigPainelCard>
                     )}
@@ -1926,6 +2231,128 @@ export default function DashboardAdmin() {
         listaFuncionarios={funcionarios}
         perfilAdmin={perfil}
       />
+
+      {modalAtivarJornadaAberto && (
+        <ModalCodigoOverlay onClick={() => !salvandoNovaJornada && setModalAtivarJornadaAberto(false)}>
+          <ModalCodigoBox onClick={(e) => e.stopPropagation()}>
+            <div className="modal-topo">
+              <div className="icone-sucesso">
+                <FiClock size={20} />
+              </div>
+              <div>
+                <h3>Ativar Nova Jornada (40h semanais)</h3>
+                <p>
+                  O Banco de Horas anterior <strong>não será alterado</strong>. A partir da data de início abaixo, os colaboradores de 44h passam a ter <strong>9h esperadas por dia (segunda a sexta, contando com o intervalo)</strong>.
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleAtivarNovaJornada40h();
+              }}
+            >
+              <label htmlFor="data-vigencia-nova-jornada">Data de início da nova jornada</label>
+              <input
+                id="data-vigencia-nova-jornada"
+                type="date"
+                style={{ letterSpacing: "normal" }}
+                value={dataVigenciaNovaJornada}
+                onChange={(e) => setDataVigenciaNovaJornada(e.target.value)}
+              />
+
+              <div className="atalhos-data">
+                <button
+                  type="button"
+                  onClick={() => setDataVigenciaNovaJornada(format(new Date(), "yyyy-MM-dd"))}
+                >
+                  A partir de Hoje ({format(new Date(), "dd/MM")})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDataVigenciaNovaJornada(format(addDays(new Date(), 1), "yyyy-MM-dd"))}
+                >
+                  A partir de Amanhã ({format(addDays(new Date(), 1), "dd/MM")})
+                </button>
+              </div>
+
+              <span className="aviso-trava">
+                Após ativada, somente o usuário Master poderá desativar usando o código de segurança.
+              </span>
+
+              <div className="modal-acoes">
+                <button
+                  type="button"
+                  className="btn-cancelar"
+                  disabled={salvandoNovaJornada}
+                  onClick={() => setModalAtivarJornadaAberto(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn-ativar-confirm"
+                  disabled={salvandoNovaJornada || !dataVigenciaNovaJornada}
+                >
+                  {salvandoNovaJornada ? "Ativando..." : "Confirmar e Ativar"}
+                </button>
+              </div>
+            </form>
+          </ModalCodigoBox>
+        </ModalCodigoOverlay>
+      )}
+
+      {modalDesativarJornadaAberto && (
+        <ModalCodigoOverlay onClick={() => !salvandoNovaJornada && setModalDesativarJornadaAberto(false)}>
+          <ModalCodigoBox onClick={(e) => e.stopPropagation()}>
+            <div className="modal-topo">
+              <div className="icone-alerta">
+                <FiLock size={20} />
+              </div>
+              <div>
+                <h3>Desativar Nova Jornada (40h)</h3>
+                <p>Ação exclusiva do Master. Informe o código de segurança para desativar.</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmarDesativarNovaJornada40h}>
+              <label htmlFor="codigo-desativar-jornada">Código de Segurança</label>
+              <input
+                id="codigo-desativar-jornada"
+                type="password"
+                inputMode="numeric"
+                autoFocus
+                placeholder="Digite o código de 6 dígitos"
+                value={codigoDesativarJornada}
+                onChange={(e) => {
+                  setCodigoDesativarJornada(e.target.value);
+                  if (erroCodigoJornada) setErroCodigoJornada("");
+                }}
+              />
+              {erroCodigoJornada && <span className="erro-msg">{erroCodigoJornada}</span>}
+
+              <div className="modal-acoes">
+                <button
+                  type="button"
+                  className="btn-cancelar"
+                  disabled={salvandoNovaJornada}
+                  onClick={() => setModalDesativarJornadaAberto(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn-confirmar"
+                  disabled={salvandoNovaJornada || !codigoDesativarJornada.trim()}
+                >
+                  {salvandoNovaJornada ? "Desativando..." : "Confirmar Desativação"}
+                </button>
+              </div>
+            </form>
+          </ModalCodigoBox>
+        </ModalCodigoOverlay>
+      )}
     </LayoutAdmin>
   );
 }
@@ -3548,5 +3975,351 @@ const ToggleSwitchBtn = styled.button`
   &:disabled {
     opacity: 0.6;
     cursor: wait;
+  }
+`;
+
+const ConfigJornadaCard = styled.div`
+  margin-top: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: ${({ theme }) => theme.cores.superficie2};
+  border: 1px solid ${({ theme, $ativo }) =>
+    $ativo ? "rgba(34, 197, 94, 0.4)" : theme.cores.borda};
+  transition: border-color 0.2s ease, background 0.2s ease;
+
+  .jornada-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .toggle-topo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+
+    strong {
+      color: ${({ theme }) => theme.cores.texto};
+      font-size: 14px;
+      font-weight: 700;
+    }
+  }
+
+  p {
+    margin: 0;
+    font-size: 12.5px;
+    color: ${({ theme }) => theme.cores.texto2};
+    line-height: 1.55;
+
+    strong {
+      color: ${({ theme }) => theme.cores.texto};
+      font-weight: 600;
+    }
+  }
+
+  .jornada-meta {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed ${({ theme }) => theme.cores.borda};
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 11.5px;
+    color: ${({ theme }) => theme.cores.texto2};
+
+    strong {
+      color: ${({ theme }) => theme.cores.texto};
+    }
+  }
+
+  .jornada-acoes {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+  }
+
+  @media (max-width: 760px) {
+    flex-direction: column;
+    align-items: flex-start;
+
+    .jornada-acoes {
+      width: 100%;
+
+      button {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+  }
+`;
+
+const BtnAtivarJornada = styled.button`
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 0;
+  background: var(--cor-primaria, #2f81f7);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.2s ease, transform 0.15s ease;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+`;
+
+const BtnDesativarJornada = styled.button`
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 1px solid rgba(235, 77, 75, 0.4);
+  background: rgba(235, 77, 75, 0.12);
+  color: #eb4d4b;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+
+  &:hover:not(:disabled) {
+    background: #eb4d4b;
+    color: #ffffff;
+    border-color: #eb4d4b;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+`;
+
+const BtnJornadaBloqueado = styled.button`
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+  background: ${({ theme }) => theme.cores.superficie};
+  color: ${({ theme }) => theme.cores.texto2};
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  opacity: 0.75;
+  cursor: not-allowed;
+`;
+
+const ModalCodigoOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+`;
+
+const ModalCodigoBox = styled.div`
+  width: 100%;
+  max-width: 420px;
+  background: ${({ theme }) => theme.cores.card};
+  border: 1px solid ${({ theme }) => theme.cores.borda};
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: ${({ theme }) => theme.sombra.forte};
+
+  .modal-topo {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 18px;
+
+    .icone-alerta {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(235, 77, 75, 0.14);
+      color: #eb4d4b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .icone-sucesso {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(47, 129, 247, 0.14);
+      color: var(--cor-primaria, #2f81f7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    h3 {
+      margin: 0 0 4px;
+      font-size: 16px;
+      font-weight: 800;
+      color: ${({ theme }) => theme.cores.texto};
+    }
+
+    p {
+      margin: 0;
+      font-size: 12.5px;
+      color: ${({ theme }) => theme.cores.texto2};
+      line-height: 1.45;
+    }
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    label {
+      font-size: 12px;
+      font-weight: 700;
+      color: ${({ theme }) => theme.cores.texto2};
+    }
+
+    input {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid ${({ theme }) => theme.cores.borda};
+      background: ${({ theme }) => theme.cores.superficie2};
+      color: ${({ theme }) => theme.cores.texto};
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      outline: none;
+
+      &:focus {
+        border-color: var(--cor-primaria, #2f81f7);
+      }
+    }
+
+    .erro-msg {
+      font-size: 12px;
+      font-weight: 600;
+      color: #eb4d4b;
+    }
+
+    .atalhos-data {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      button {
+        flex: 1;
+        height: 34px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid ${({ theme }) => theme.cores.borda};
+        background: ${({ theme }) => theme.cores.superficie2};
+        color: ${({ theme }) => theme.cores.texto};
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.15s ease;
+
+        &:hover {
+          border-color: var(--cor-primaria, #2f81f7);
+          color: var(--cor-primaria, #2f81f7);
+        }
+      }
+    }
+
+    .aviso-trava {
+      font-size: 11.5px;
+      color: ${({ theme }) => theme.cores.texto2};
+      line-height: 1.45;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: ${({ theme }) => theme.cores.superficie2};
+      border: 1px dashed ${({ theme }) => theme.cores.borda};
+    }
+  }
+
+  .modal-acoes {
+    margin-top: 12px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+
+    button {
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-cancelar {
+      background: ${({ theme }) => theme.cores.superficie2};
+      color: ${({ theme }) => theme.cores.texto2};
+      border: 1px solid ${({ theme }) => theme.cores.borda};
+
+      &:hover:not(:disabled) {
+        color: ${({ theme }) => theme.cores.texto};
+      }
+    }
+
+    .btn-ativar-confirm {
+      background: var(--cor-primaria, #2f81f7);
+      color: #ffffff;
+      border: 0;
+
+      &:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
+
+    .btn-confirmar {
+      background: #eb4d4b;
+      color: #ffffff;
+      border: 0;
+
+      &:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+    }
   }
 `;

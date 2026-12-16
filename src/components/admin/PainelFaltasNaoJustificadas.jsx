@@ -188,7 +188,9 @@ export default function PainelFaltasNaoJustificadas({ funcionarios = [], pontos 
           periodoFimFiltro,
           feriados,
           dataCriacao,
-          acordosFunc
+          acordosFunc,
+          config?.regras?.novaJornada40h,
+          func.historicoJornadas
         );
 
         const faltas = resumo

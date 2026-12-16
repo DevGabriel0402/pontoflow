@@ -122,7 +122,9 @@ export function useSaldoBancoHoras(userId, perfil) {
             periodoFim,
             feriados,
             dataCriacao,
-            acordosFunc
+            acordosFunc,
+            config?.regras?.novaJornada40h,
+            perfil?.historicoJornadas
         );
 
         // Saldo automático (pontos vs jornada)
@@ -162,7 +164,7 @@ export function useSaldoBancoHoras(userId, perfil) {
             saldoDias: saldoTotalDias,
             dias
         };
-    }, [pontos, lancamentos, perfil]);
+    }, [pontos, lancamentos, perfil, config]);
 
     return { ...saldo, carregando };
 }

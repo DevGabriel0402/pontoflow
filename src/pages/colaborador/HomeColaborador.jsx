@@ -24,7 +24,7 @@ import ModalAvisoColaborador from "../../components/colaborador/ModalAvisoColabo
 import LoadingGlobal from "../../components/LoadingGlobal";
 import { useSaldoBancoHoras } from "../../hooks/useSaldoBancoHoras";
 import { useJustificativas } from "../../hooks/useJustificativas";
-import { formatarSaldo, horaParaMin } from "../../utils/pontoUtils";
+import { formatarSaldo, horaParaMin, isNovaJornada40hVigente, resolverJornadaDoDia, reduzirJornadaPara40h } from "../../utils/pontoUtils";
 import { useNotificacoes } from "../../hooks/useNotificacoes";
 import NotificationBadge from "../../components/colaborador/NotificationBadge";
 import ModalNotificacoes from "../../components/colaborador/ModalNotificacoes";
@@ -198,8 +198,17 @@ export default function HomeColaborador() {
     const mapDias = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
     const diaData = dia.data || new Date(`${dia.dataKey}T12:00:00`);
     const diaSemana = mapDias[diaData.getDay()];
-    const jornadaDia = perfil?.jornadas?.[diaSemana] || perfil?.jornada;
-    const horaSaida = jornadaDia?.saida || "18:00";
+    const { jornadas: jDoDia, carga: cDoDia } = resolverJornadaDoDia(
+      perfil?.jornadas || perfil?.jornada,
+      perfil?.cargaHorariaSemanal || 44,
+      perfil?.historicoJornadas,
+      dia.dataKey
+    );
+    const jFinal = isNovaJornada40hVigente(config?.regras?.novaJornada40h, dia.dataKey, cDoDia)
+      ? reduzirJornadaPara40h(jDoDia).jornadas
+      : jDoDia;
+    const jornadaDia = jFinal?.[diaSemana] || jFinal;
+    const horaSaida = jornadaDia?.saida || "17:00";
 
     setJustificativaPreenchida({
       tipo: "SAIDA",
@@ -298,23 +307,46 @@ export default function HomeColaborador() {
     }
 
     const mapDias = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
-    const diaSemana = mapDias[(agora || new Date()).getDay()];
-    const jornadaDia = perfil?.jornadas?.[diaSemana] || perfil?.jornada;
+    const refData = agora || new Date();
+    const diaSemanaIdx = refData.getDay();
+    const diaSemana = mapDias[diaSemanaIdx];
+    const hojeKey = format(refData, "yyyy-MM-dd");
 
+    const { jornadas: jornadasVigentes, carga: cargaSemanal } = resolverJornadaDoDia(
+      perfil?.jornadas || perfil?.jornada,
+      perfil?.cargaHorariaSemanal || empresaConfig?.config?.regras?.cargaHorariaSemanal || 44,
+      perfil?.historicoJornadas,
+      hojeKey
+    );
+
+    const jornadaDia = jornadasVigentes?.[diaSemana] || jornadasVigentes;
+    let esperadoBase = null;
     if (jornadaDia?.ativo !== false && jornadaDia?.entrada && jornadaDia?.saida) {
       const ini = horaParaMin(jornadaDia.entrada);
       const fim = horaParaMin(jornadaDia.saida);
       if (ini !== null && fim !== null && fim > ini) {
-        return fim - ini;
+        esperadoBase = fim - ini;
       }
     }
 
-    const cargaSemanal = Number(perfil?.cargaHorariaSemanal || empresaConfig?.config?.regras?.cargaHorariaSemanal || 44);
+    if (
+      jornadaDia?.ativo !== false &&
+      diaSemanaIdx >= 1 &&
+      diaSemanaIdx <= 5 &&
+      isNovaJornada40hVigente(config?.regras?.novaJornada40h, hojeKey, cargaSemanal, esperadoBase)
+    ) {
+      return 540; // Nova Jornada 40h: 9 horas diárias (segunda a sexta)
+    }
+
+    if (esperadoBase !== null) {
+      return esperadoBase;
+    }
+
     if (cargaSemanal >= 44) return 540; // 9 horas (540min)
     if (cargaSemanal >= 40) return 480; // 8 horas (480min)
     if (cargaSemanal >= 30) return 360; // 6 horas (360min)
     return 540;
-  }, [acordoAtivoHoje, perfil, empresaConfig, agora]);
+  }, [acordoAtivoHoje, perfil, empresaConfig, config?.regras?.novaJornada40h, agora]);
 
   // ✅ Monitor em tempo real: tempo trabalhado, quanto falta para o expediente e horas extras
   const statusExpediente = React.useMemo(() => {

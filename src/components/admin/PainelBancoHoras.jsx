@@ -258,7 +258,9 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
           periodoFimGeral,
           feriados,
           dataCriacao,
-          acordosFunc
+          acordosFunc,
+          config?.regras?.novaJornada40h,
+          f.historicoJornadas
         );
 
         // Período exato do mês/ano selecionado para o detalhamento diário
@@ -275,7 +277,9 @@ export default function PainelBancoHoras({ funcionarios, pontos }) {
           periodoFimMes,
           feriados,
           dataCriacao,
-          acordosFunc
+          acordosFunc,
+          config?.regras?.novaJornada40h,
+          f.historicoJornadas
         ).sort((a, b) => b.data - a.data);
 
         // Totais Acumulados (Saldo Histórico)

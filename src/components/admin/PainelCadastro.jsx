@@ -6,7 +6,6 @@ import { criarFuncionarioFn } from "../../services/funcoes";
 import { useConfig } from "../../contexts/ConfigContexto";
 import { useAuth } from "../../contexts/AuthContexto";
 
-
 export default function PainelCadastro() {
   const { config } = useConfig();
   const { perfil } = useAuth();
@@ -48,6 +47,15 @@ export default function PainelCadastro() {
       return;
     }
 
+    let cargaPadrao = "44 Horas";
+    if (role === "admin") {
+      cargaPadrao = "Livre";
+    } else if (config?.regras?.novaJornada40h?.ativa) {
+      cargaPadrao = "40 Horas";
+    } else if (config?.regras?.cargaHorariaSemanal) {
+      cargaPadrao = `${config.regras.cargaHorariaSemanal} Horas`;
+    }
+
     setCarregando(true);
     try {
       const resultado = await criarFuncionarioFn({
@@ -57,8 +65,6 @@ export default function PainelCadastro() {
         role,
         funcao: funcao.trim() || null,
         exigirGeo,
-
-        // Jornada padrão vazia ou básica para ser editada depois
         jornadas: {
           segunda: { entrada: "08:00", saida: "17:00", ativo: true },
           terca: { entrada: "08:00", saida: "17:00", ativo: true },
@@ -68,7 +74,7 @@ export default function PainelCadastro() {
           sabado: { entrada: "08:00", saida: "12:00", ativo: false },
           domingo: { entrada: "08:00", saida: "12:00", ativo: false },
         },
-        cargaHorariaSemanal: role === 'admin' ? 'Livre' : (config?.regras?.cargaHorariaSemanal ? `${config.regras.cargaHorariaSemanal} Horas` : "44 Horas")
+        cargaHorariaSemanal: cargaPadrao,
       });
 
       toast.success(
@@ -148,16 +154,6 @@ export default function PainelCadastro() {
               />
             </label>
           </Campo>
-
-          {/* Removido campo de matricula
-
-            <input
-
-
-
-
-            />
-          */}
 
           <Campo>
             <label>Tipo de Acesso</label>
