@@ -47,10 +47,13 @@ export default function PainelCadastro() {
       return;
     }
 
+    const novaJornadaAtiva = Boolean(config?.regras?.novaJornada40h?.ativa);
+    const saidaSegQui = novaJornadaAtiva ? "16:00" : "17:00";
+
     let cargaPadrao = "44 Horas";
     if (role === "admin") {
       cargaPadrao = "Livre";
-    } else if (config?.regras?.novaJornada40h?.ativa) {
+    } else if (novaJornadaAtiva) {
       cargaPadrao = "40 Horas";
     } else if (config?.regras?.cargaHorariaSemanal) {
       cargaPadrao = `${config.regras.cargaHorariaSemanal} Horas`;
@@ -66,13 +69,13 @@ export default function PainelCadastro() {
         funcao: funcao.trim() || null,
         exigirGeo,
         jornadas: {
-          segunda: { entrada: "08:00", saida: "17:00", ativo: true },
-          terca: { entrada: "08:00", saida: "17:00", ativo: true },
-          quarta: { entrada: "08:00", saida: "17:00", ativo: true },
-          quinta: { entrada: "08:00", saida: "17:00", ativo: true },
-          sexta: { entrada: "08:00", saida: "17:00", ativo: true },
-          sabado: { entrada: "08:00", saida: "12:00", ativo: false },
-          domingo: { entrada: "08:00", saida: "12:00", ativo: false },
+          segunda: { entrada: "07:00", saida: saidaSegQui, ativo: true },
+          terca: { entrada: "07:00", saida: saidaSegQui, ativo: true },
+          quarta: { entrada: "07:00", saida: saidaSegQui, ativo: true },
+          quinta: { entrada: "07:00", saida: saidaSegQui, ativo: true },
+          sexta: { entrada: "07:00", saida: "16:00", ativo: true },
+          sabado: { entrada: "07:00", saida: "12:00", ativo: false },
+          domingo: { entrada: "07:00", saida: "12:00", ativo: false },
         },
         cargaHorariaSemanal: cargaPadrao,
       });
