@@ -418,9 +418,14 @@ export default function Historico() {
 
 const Tela = styled.div`
   min-height: 100vh;
-  padding-bottom: 90px;
+  padding-top: 12px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   background: ${({ theme }) => theme.cores.fundo};
   color: ${({ theme }) => theme.cores.texto};
+
+  @media (max-width: 768px) {
+    padding-top: max(48px, calc(env(safe-area-inset-top, 0px) + 14px));
+  }
 `;
 
 const Topo = styled.header`

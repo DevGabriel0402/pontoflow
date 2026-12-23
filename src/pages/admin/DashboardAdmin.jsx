@@ -2495,7 +2495,7 @@ const ConteudoPrincipal = styled.main`
   margin-left: 260px;
 
   @media (max-width: 900px) {
-    padding: 20px 16px 100px;
+    padding: max(48px, calc(env(safe-area-inset-top, 0px) + 14px)) 16px calc(96px + env(safe-area-inset-bottom, 0px));
     margin-left: 0;
   }
 `;

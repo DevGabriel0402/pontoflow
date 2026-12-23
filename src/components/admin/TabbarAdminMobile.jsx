@@ -40,24 +40,23 @@ export default function TabbarAdminMobile({ abaAtiva, setAbaAtiva }) {
 
 const Barra = styled.nav`
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  width: calc(100% - 24px);
-  max-width: 600px;
-  height: 66px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  min-height: 64px;
   background: ${({ theme }) => theme.cores.tabbarFundo};
   backdrop-filter: blur(16px) saturate(180%);
   -webkit-backdrop-filter: blur(16px) saturate(180%);
-  border: 1px solid ${({ theme }) => theme.cores.tabbarBorda};
-  border-radius: 22px;
+  border-top: 1px solid ${({ theme }) => theme.cores.tabbarBorda};
+  border-radius: 22px 22px 0 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 0 8px;
+  padding: 8px 8px max(10px, env(safe-area-inset-bottom, 10px));
   z-index: 999;
   box-shadow: ${({ theme }) => theme.sombra.forte};
   transition: background 0.2s ease, border-color 0.2s ease;
