@@ -1115,13 +1115,9 @@ export default function HomeColaborador() {
 
 const Tela = styled.div`
   min-height: 100vh;
-  padding-top: 12px;
+  min-height: 100dvh;
   background: ${({ theme }) => theme.cores.fundo};
   color: ${({ theme }) => theme.cores.texto};
-
-  @media (max-width: 768px) {
-    padding-top: max(48px, calc(env(safe-area-inset-top, 0px) + 14px));
-  }
 `;
 
 const Topo = styled.header`
@@ -1182,7 +1178,7 @@ const BadgePendentes = styled.div`
 `;
 
 const Conteudo = styled.main`
-  padding: 18px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  padding: 22px 16px 90px;
   display: flex;
   flex-direction: column;
   align-items: center;

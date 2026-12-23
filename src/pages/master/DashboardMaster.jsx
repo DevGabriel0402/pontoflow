@@ -1140,6 +1140,7 @@ const EditorWrapperCard = styled.div`
 const Layout = styled.div`
     display: flex;
     min-height: 100vh;
+    min-height: 100dvh;
     background: ${({ theme }) => theme.cores.fundo};
     color: ${({ theme }) => theme.cores.texto};
 

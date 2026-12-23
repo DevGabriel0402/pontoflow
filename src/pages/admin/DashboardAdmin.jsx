@@ -2360,14 +2360,16 @@ export default function DashboardAdmin() {
 /* ---------------- styled ---------------- */
 
 const Tela = styled.div`
-min-height: 100vh;
-background: ${({ theme }) => theme.cores.fundo};
-color: ${({ theme }) => theme.cores.texto};
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: ${({ theme }) => theme.cores.fundo};
+  color: ${({ theme }) => theme.cores.texto};
 `;
 
 const LayoutAdmin = styled.div`
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   background: ${({ theme }) => theme.cores.fundo};
   color: ${({ theme }) => theme.cores.texto};
   width: 100%;
@@ -2495,7 +2497,7 @@ const ConteudoPrincipal = styled.main`
   margin-left: 260px;
 
   @media (max-width: 900px) {
-    padding: max(48px, calc(env(safe-area-inset-top, 0px) + 14px)) 16px calc(96px + env(safe-area-inset-bottom, 0px));
+    padding: 20px 16px 100px;
     margin-left: 0;
   }
 `;

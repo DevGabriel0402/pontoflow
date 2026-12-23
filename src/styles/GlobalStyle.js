@@ -30,12 +30,21 @@ const GlobalStyle = createGlobalStyle`
   }
 
   html, body { 
-    height: 100%; 
+    min-height: 100vh;
+    min-height: 100dvh;
     margin: 0;
     padding: 0;
     overflow-x: hidden;
+    overscroll-behavior-y: none;
     width: 100%;
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  #root {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
   }
 
   body {

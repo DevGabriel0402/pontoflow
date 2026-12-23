@@ -85,7 +85,7 @@ export function TemaProviderApp({ children }) {
       metaThemeColor.name = "theme-color";
       document.head.appendChild(metaThemeColor);
     }
-    metaThemeColor.setAttribute("content", modoEfetivo === "dark" ? "#0F1115" : "#FFFFFF");
+    metaThemeColor.setAttribute("content", modoEfetivo === "dark" ? "#0F1115" : "#F6F8FA");
   }, [modoEfetivo]);
 
   const theme = useMemo(() => (modoEfetivo === "dark" ? temaDark : temaLight), [modoEfetivo]);
