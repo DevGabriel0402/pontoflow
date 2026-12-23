@@ -89,6 +89,7 @@ export default function HomeColaborador() {
   const [modalNotificacoesAberto, setModalNotificacoesAberto] = React.useState(false);
   const [pontoConfirmando, setPontoConfirmando] = React.useState(null);
   const [registrandoPonto, setRegistrandoPonto] = React.useState(false);
+  const [rolouTopo, setRolouTopo] = React.useState(false);
 
   // Controle do popup de saídas não registradas
   const [modalSemSaidaAberto, setModalSemSaidaAberto] = React.useState(false);
@@ -585,8 +586,13 @@ export default function HomeColaborador() {
   }
 
   return (
-    <Tela>
-      <Topo style={{ "--cor-primaria": corPrimaria }}>
+    <Tela
+      onScroll={(e) => {
+        const scrolled = e.currentTarget.scrollTop > 6;
+        if (scrolled !== rolouTopo) setRolouTopo(scrolled);
+      }}
+    >
+      <Topo $rolou={rolouTopo} style={{ "--cor-primaria": corPrimaria }}>
         <Marca>
           <Logo src={logoUrl} alt={empresaConfig?.config?.nomePainel || empresaConfig?.nome || "PontoFlow"} />
           <span>{empresaConfig?.config?.nomePainel || empresaConfig?.nome || "PontoFlow"}</span>
@@ -1114,18 +1120,36 @@ export default function HomeColaborador() {
 /* ---------------- styled ---------------- */
 
 const Tela = styled.div`
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   background: ${({ theme }) => theme.cores.fundo};
   color: ${({ theme }) => theme.cores.texto};
 `;
 
 const Topo = styled.header`
-  height: 56px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  min-height: 56px;
   padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  background: ${({ theme, $rolou }) => ($rolou ? theme.cores.tabbarFundo : "transparent")};
+  backdrop-filter: ${({ $rolou }) => ($rolou ? "blur(16px) saturate(180%)" : "none")};
+  -webkit-backdrop-filter: ${({ $rolou }) => ($rolou ? "blur(16px) saturate(180%)" : "none")};
+  border-bottom: 1px solid ${({ theme, $rolou }) => ($rolou ? theme.cores.borda : "transparent")};
+  transition: background 0.2s ease, border-color 0.2s ease;
+
+  @media (max-width: 768px) {
+    padding-top: 8px;
+    padding-bottom: ${({ $rolou }) => ($rolou ? "8px" : "0px")};
+    min-height: 64px;
+  }
 `;
 
 const Marca = styled.div`

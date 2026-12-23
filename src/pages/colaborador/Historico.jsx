@@ -97,6 +97,7 @@ export default function Historico() {
   const [modalJustificativaAberto, setModalJustificativaAberto] = React.useState(false);
   const [justificativaParaEditar, setJustificativaParaEditar] = React.useState(null);
   const [confirmarExclusaoId, setConfirmarExclusaoId] = React.useState(null);
+  const [rolouTopo, setRolouTopo] = React.useState(false);
 
   const { itens: justificativas, carregando: carregandoJustificativas } = useJustificativas(usuario?.uid);
 
@@ -166,8 +167,13 @@ export default function Historico() {
 
 
   return (
-    <Tela>
-      <Topo>
+    <Tela
+      onScroll={(e) => {
+        const scrolled = e.currentTarget.scrollTop > 6;
+        if (scrolled !== rolouTopo) setRolouTopo(scrolled);
+      }}
+    >
+      <Topo $rolou={rolouTopo}>
         <Branding>
           <Logo src="/icons/pwa-512x512.png" alt="PontoFlow" />
           ClickPonto
@@ -417,19 +423,36 @@ export default function Historico() {
 /* ---------------- styled ---------------- */
 
 const Tela = styled.div`
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   padding-bottom: 90px;
   background: ${({ theme }) => theme.cores.fundo};
   color: ${({ theme }) => theme.cores.texto};
 `;
 
 const Topo = styled.header`
-  height: 64px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  min-height: 64px;
   padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  background: ${({ theme, $rolou }) => ($rolou ? theme.cores.tabbarFundo : "transparent")};
+  backdrop-filter: ${({ $rolou }) => ($rolou ? "blur(16px) saturate(180%)" : "none")};
+  -webkit-backdrop-filter: ${({ $rolou }) => ($rolou ? "blur(16px) saturate(180%)" : "none")};
+  border-bottom: 1px solid ${({ theme, $rolou }) => ($rolou ? theme.cores.borda : "transparent")};
+  transition: background 0.2s ease, border-color 0.2s ease;
+
+  @media (max-width: 768px) {
+    padding-top: 8px;
+    padding-bottom: ${({ $rolou }) => ($rolou ? "8px" : "0px")};
+  }
 `;
 
 const AcoesTopo = styled.div`
